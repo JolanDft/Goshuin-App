@@ -1,5 +1,6 @@
 import * as db from './db.js';
 import { PREFECTURES, matchPrefecture, ITEMS, KINDS, TOAT_MAX } from './data.js';
+import { JAPAN_VIEWBOX, INSET, PREF_PATHS } from './japan-map.js';
 
 /* ---------- État ---------- */
 const S = {
@@ -601,6 +602,12 @@ function renderList() {
 }
 
 /* ---------- Fiche temple ---------- */
+const ITEM_ORDER = { goshuincho: 0, imprime: 1, ecrit: 2, autre: 3 };
+const sortForDetail = ps => [...ps].sort((a, b) =>
+  ((ITEM_ORDER[a.item] ?? 9) - (ITEM_ORDER[b.item] ?? 9))
+  || (a.date || '9999').localeCompare(b.date || '9999')
+  || (a.createdAt || 0) - (b.createdAt || 0));
+
 function renderDetail() {
   const t = S.temples.find(x => x.id === S.detailId);
   const el = $('.view-detail');
@@ -634,7 +641,7 @@ function renderDetail() {
     ${t.comment ? `<div class="comment">${esc(t.comment).replace(/\n/g, '<br>')}</div>` : ''}
     <h2 class="section-title">Achats</h2>
     <div class="purchases">
-      ${i.ps.map(p => `
+      ${sortForDetail(i.ps).map(p => `
         <div class="purchase">
           <div class="p-head">
             <span class="p-icon">${ITEMS[p.item]?.icon || '他'}</span>
@@ -677,8 +684,16 @@ async function renderCollection() {
       <div><b>${total ? yen(total) : '¥0'}</b><span>dépensés</span></div>
     </div>
 
-    <h2 class="section-title">Préfectures visitées <small>${prefs.size} / 47</small></h2>
-    <div class="pref-grid">${[...PREFECTURES].sort((a, b) => norm(a.fr).localeCompare(norm(b.fr))).map(p => `<button class="pref${prefs.has(p.fr) ? ' on' : ''}" ${prefs.has(p.fr) ? `data-action="filter-pref" data-pref="${esc(p.fr)}"` : 'disabled'} title="${p.ja}">${p.fr}</button>`).join('')}</div>
+    <h2 class="section-title">Préfectures visitées</h2>
+    <div class="pref-map">
+      <div class="pref-score"><b>${prefs.size}<small> / 47</small></b><span>${Math.round(prefs.size / 47 * 100)} % du Japon</span></div>
+      <svg viewBox="${JAPAN_VIEWBOX}" role="img" aria-label="Carte des préfectures visitées">
+        <path class="inset" d="${INSET}"/>
+        ${PREFECTURES.map((p, n) => `<path class="pref${prefs.has(p.fr) ? ' on' : ''}" data-pref="${esc(p.fr)}" d="${PREF_PATHS[n + 1]}"><title>${esc(p.fr)} ${p.ja}</title></path>`).join('')}
+      </svg>
+      <div class="pref-tip" hidden></div>
+      <p class="muted small credit">Fond de carte : 地球地図日本 (Global Map Japan, GSI)</p>
+    </div>
 
     <h2 class="section-title">Temples of all time <small>${toats.length} / ${TOAT_MAX}</small></h2>
     <div class="toat-slots">${Array.from({ length: TOAT_MAX }, (_, n) => toats[n]
@@ -1173,6 +1188,32 @@ function bind() {
       if (!ok) return;
       await db.clearAll(); urlCache.clear(); await load(); fitted = false;
       toast('Collection effacée'); render();
+    }
+  });
+
+  const prefTip = e => {
+    const path = e.target.closest?.('.pref-map path.pref');
+    const box = e.target.closest?.('.pref-map');
+    if (!box) return;
+    const tip = $('.pref-tip', box);
+    if (!path) { if (e.type !== 'pointermove') tip.hidden = true; return; }
+    const name = path.dataset.pref;
+    const ts = S.temples.filter(t => t.prefecture === name);
+    const n = S.purchases.filter(p => ts.some(t => t.id === p.templeId)).length;
+    tip.innerHTML = `<b>${esc(name)}</b> ${prefJa(name)}${ts.length ? `<br><small>${ts.length} lieu${ts.length > 1 ? 'x' : ''} · ${n} achat${n > 1 ? 's' : ''}</small>` : ''}`;
+    const r = box.getBoundingClientRect();
+    tip.style.left = `${Math.min(Math.max(e.clientX - r.left, 70), r.width - 70)}px`;
+    tip.style.top = `${e.clientY - r.top - 12}px`;
+    tip.hidden = false;
+    $$('.pref-map path.hover').forEach(x => x.classList.remove('hover'));
+    path.classList.add('hover');
+  };
+  document.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') prefTip(e); });
+  document.addEventListener('pointerdown', prefTip);
+  document.addEventListener('mouseout', e => {
+    if (e.target.closest?.('.pref-map svg') && !e.relatedTarget?.closest?.('.pref-map svg')) {
+      const tip = $('.pref-tip'); if (tip) tip.hidden = true;
+      $$('.pref-map path.hover').forEach(x => x.classList.remove('hover'));
     }
   });
 

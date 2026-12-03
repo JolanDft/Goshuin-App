@@ -242,6 +242,20 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 /* ---------- Collection ---------- */
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .stats b { font-size: 1.4rem; font-family: var(--serif); }
+.pref-map { position: relative; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.pref-map svg { width: 100%; height: auto; display: block; }
+.pref-map path.pref { fill: #fff; stroke: #b9b0a3; stroke-width: .7; stroke-linejoin: round; transition: fill .15s; cursor: pointer; }
+.pref-map path.pref.on { fill: var(--shu); stroke: #fff; }
+.pref-map path.pref.hover { fill: #e9e3d6; }
+.pref-map path.pref.on.hover { fill: var(--shu-dark); }
+.pref-map path.inset { fill: none; stroke: #d6cdbf; stroke-dasharray: 4 3; }
+.pref-score { position: absolute; right: 14px; bottom: 34px; text-align: right; display: flex; flex-direction: column; }
+.pref-score b { font-family: var(--serif); font-size: 2.2rem; line-height: 1; color: var(--shu); }
+.pref-score b small { font-size: 1rem; color: var(--ink-2); }
+.pref-score span { font-size: .8rem; color: var(--ink-2); font-weight: 600; }
+.pref-tip { position: absolute; transform: translate(-50%, -100%); background: var(--ink); color: #fff; padding: 6px 10px; border-radius: 8px; font-size: .85rem; pointer-events: none; white-space: nowrap; text-align: center; line-height: 1.3; }
+.pref-tip small { opacity: .8; }
+.pref-map .credit { margin: 6px 0 0; font-size: .68rem; }
 .pref-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 5px; }
 .pref { border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 7px 4px; font-size: .8rem; color: #b8ad9e; }
 .pref.on { background: var(--shu); border-color: var(--shu); color: #fff; cursor: pointer; }
