@@ -1,0 +1,971 @@
+import * as db from './db.js';
+import { PREFECTURES, matchPrefecture, ITEMS, KINDS, TOAT_MAX } from './data.js';
+
+/* ---------- État ---------- */
+const S = {
+  temples: [],
+  purchases: [],
+  view: 'map',
+  detailId: null,
+  sort: localStorage.getItem('sort') || 'recent',
+  f: { q: '', pref: '', city: '', kind: '', item: '', year: '', rating: '', toat: false },
+  mapKind: 'all',
+  focus: null,
+};
+
+/* ---------- Petits outils ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const yen = n => (n === '' || n == null || isNaN(n)) ? '' : '¥' + Number(n).toLocaleString('ja-JP');
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const fmtDate = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+const fmtShort = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const prefIndex = fr => { const i = PREFECTURES.findIndex(p => p.fr === fr); return i < 0 ? 99 : i; };
+const prefJa = fr => PREFECTURES.find(p => p.fr === fr)?.ja || '';
+const norm = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const hasLL = t => t.lat != null && t.lng != null && !isNaN(t.lat);
+const plainCity = s => norm(s).replace(/[^a-z\u3040-\u9fff]/g, '').replace(/(shi|city|ville|市)$/, '');
+const sameCity = t => t.city && t.prefecture && (plainCity(t.city) === plainCity(t.prefecture) || t.city.includes(prefJa(t.prefecture).replace(/[都府県]$/, '') + '市'));
+const place = t => [sameCity(t) ? '' : t.city, t.prefecture].filter(Boolean).join(', ');
+const kindMark = k => (KINDS[k] || KINDS.tera).mark;
+
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function stars(n, action) {
+  return `<span class="stars${action ? ' stars-edit' : ''}" aria-label="${n || 0} sur 4">` +
+    [1, 2, 3, 4].map(i => action
+      ? `<button type="button" class="star${i <= n ? ' on' : ''}" data-action="${action}" data-value="${i}" aria-label="${i} étoile${i > 1 ? 's' : ''}">★</button>`
+      : `<i class="star${i <= n ? ' on' : ''}">★</i>`).join('') + '</span>';
+}
+const toatBadge = () => `<span class="toat" title="Temple of all time">✦ TOAT</span>`;
+
+/* ---------- Données ---------- */
+async function load() {
+  [S.temples, S.purchases] = await Promise.all([db.getAll('temples'), db.getAll('purchases')]);
+}
+
+function info(t) {
+  const ps = S.purchases.filter(p => p.templeId === t.id)
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+  return {
+    ...t,
+    ps,
+    total: ps.reduce((s, p) => s + (Number(p.price) || 0), 0),
+    lastDate: ps[0]?.date || '',
+    firstDate: ps.length ? ps[ps.length - 1].date : '',
+    items: [...new Set(ps.map(p => p.item))],
+    photoIds: ps.flatMap(p => p.photoIds || []),
+  };
+}
+
+/* ---------- Photos ---------- */
+const urlCache = new Map();
+async function photoURL(id) {
+  if (urlCache.has(id)) return urlCache.get(id);
+  const p = await db.get('photos', id);
+  if (!p) return '';
+  const u = URL.createObjectURL(p.blob);
+  urlCache.set(id, u);
+  return u;
+}
+function hydratePhotos(root) {
+  $$('img[data-photo]', root).forEach(async img => {
+    if (img.src) return;
+    const u = await photoURL(img.dataset.photo);
+    if (u) img.src = u; else img.closest('.thumb, .cover')?.classList.add('missing');
+  });
+}
+
+async function compress(file, max = 1600, quality = 0.82) {
+  let src;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch {
+    src = await new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = rej;
+      im.src = URL.createObjectURL(file);
+    });
+  }
+  const w0 = src.width || src.naturalWidth, h0 = src.height || src.naturalHeight;
+  const k = Math.min(1, max / Math.max(w0, h0));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(b => res(b || file), 'image/jpeg', quality));
+}
+
+function viewer(ids, start = 0) {
+  let i = start;
+  const el = document.createElement('div');
+  el.className = 'viewer';
+  el.innerHTML = `<img alt=""><button class="icon-btn v-close" aria-label="Fermer">✕</button>
+    ${ids.length > 1 ? '<button class="icon-btn v-prev" aria-label="Précédente">‹</button><button class="icon-btn v-next" aria-label="Suivante">›</button>' : ''}
+    <div class="v-count"></div>`;
+  document.body.appendChild(el);
+  const show = async () => {
+    $('img', el).src = await photoURL(ids[i]);
+    $('.v-count', el).textContent = ids.length > 1 ? `${i + 1} / ${ids.length}` : '';
+  };
+  const go = d => { i = (i + d + ids.length) % ids.length; show(); };
+  const close = () => { el.remove(); window.removeEventListener('popstate', close); };
+  history.pushState({ viewer: 1 }, '');
+  window.addEventListener('popstate', close);
+  el.addEventListener('click', e => {
+    if (e.target.closest('.v-prev')) go(-1);
+    else if (e.target.closest('.v-next')) go(1);
+    else if (e.target.closest('.v-close') || e.target === el) history.back();
+  });
+  let x0 = null;
+  el.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+  el.addEventListener('touchend', e => {
+    if (x0 == null || ids.length < 2) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
+    x0 = null;
+  });
+  show();
+}
+
+/* ---------- Feuilles (fenêtres du bas) ---------- */
+const sheets = [];
+let closingResolve = null;
+
+function openSheet(html, cls = '') {
+  const bd = document.createElement('div');
+  bd.className = 'sheet-backdrop';
+  bd.innerHTML = `<div class="sheet ${cls}" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(bd);
+  requestAnimationFrame(() => bd.classList.add('open'));
+  sheets.push(bd);
+  history.pushState({ sheet: sheets.length }, '');
+  bd.addEventListener('click', e => {
+    if (e.target === bd || e.target.closest('[data-close]')) closeSheet();
+  });
+  return bd.firstElementChild;
+}
+
+function closeSheet() {
+  return new Promise(res => {
+    if (!sheets.length) return res();
+    closingResolve = res;
+    history.back();
+  });
+}
+
+window.addEventListener('popstate', () => {
+  if (!sheets.length || $('.viewer')) return;
+  const bd = sheets.pop();
+  bd._onClose?.();
+  bd.classList.remove('open');
+  setTimeout(() => bd.remove(), 250);
+  if (closingResolve) { const r = closingResolve; closingResolve = null; r(); }
+});
+
+function ask(title, msg, buttons) {
+  return new Promise(res => {
+    let val = null;
+    const sh = openSheet(`<div class="dialog-body"><h2>${esc(title)}</h2>${msg ? `<p>${msg}</p>` : ''}
+      <div class="btn-col">${buttons.map((b, i) => `<button class="btn ${b.cls || 'primary'}" data-i="${i}">${esc(b.label)}</button>`).join('')}
+      <button class="btn ghost" data-close>Annuler</button></div></div>`, 'dialog');
+    sh.parentElement._onClose = () => res(val);
+    sh.addEventListener('click', e => {
+      const b = e.target.closest('[data-i]');
+      if (!b) return;
+      val = buttons[+b.dataset.i].value;
+      closeSheet();
+    });
+  });
+}
+
+/* ---------- Recherche de lieu (OpenStreetMap / Nominatim) ---------- */
+const NOMI = 'https://nominatim.openstreetmap.org';
+
+function guessKind(r) {
+  const n = [r.name, r.display_name, ...Object.values(r.namedetails || {})].join(' ');
+  if (/神社|大社|神宮|稲荷|八幡宮|天満宮|shrine|jinja|jingu|jingū|taisha|sanctuaire/i.test(n)) return 'jinja';
+  if (/寺|院|temple|-ji\b|dera\b|tera\b/i.test(n)) return 'tera';
+  return '';
+}
+
+function parsePlace(r) {
+  const a = r.address || {}, nd = r.namedetails || {};
+  const iso = a['ISO3166-2-lvl4'] || a['ISO3166-2-lvl3'] || '';
+  let prefecture = '';
+  const m = iso.match(/^JP-(\d\d)$/);
+  if (m) prefecture = PREFECTURES[+m[1] - 1]?.fr || '';
+  if (!prefecture) prefecture = matchPrefecture([a.province, a.state, r.display_name].join(' '));
+  const cjk = s => /[぀-ヿ一-鿿]/.test(s || '');
+  const name = nd['name:fr'] || nd['name:en'] || nd['name:ja-Latn'] || (!cjk(r.name) ? r.name : '') || '';
+  const nameJp = nd['name:ja'] || (cjk(nd.name) ? nd.name : '') || (cjk(r.name) ? r.name : '');
+  return {
+    lat: +r.lat, lng: +r.lon,
+    name, nameJp, prefecture,
+    city: a.city || a.town || a.village || a.municipality || a.county || '',
+    kind: guessKind(r),
+    label: r.name || r.display_name.split(',')[0],
+    address: r.display_name,
+  };
+}
+
+async function searchPlace(q) {
+  const url = `${NOMI}/search?format=jsonv2&addressdetails=1&namedetails=1&limit=8&countrycodes=jp&accept-language=fr&q=${encodeURIComponent(q)}`;
+  const r = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error('search');
+  return (await r.json()).map(parsePlace);
+}
+
+async function reversePlace(lat, lng) {
+  const url = `${NOMI}/reverse?format=jsonv2&addressdetails=1&namedetails=1&zoom=16&accept-language=fr&lat=${lat}&lon=${lng}`;
+  const r = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error('reverse');
+  const j = await r.json();
+  return j && !j.error ? parsePlace(j) : null;
+}
+
+/* ---------- Carte ---------- */
+let map = null, markers = null, fitted = false;
+const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const TILE_ATTR = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+const JAPAN = [[30.8, 129.4], [45.6, 145.9]];
+
+function pinIcon(t) {
+  return L.divIcon({
+    className: 'pin-wrap',
+    html: `<div class="pin pin-${t.kind || 'tera'}${t.toat ? ' pin-toat' : ''}"><span>${kindMark(t.kind)}</span></div>`,
+    iconSize: [38, 46], iconAnchor: [19, 44],
+  });
+}
+
+function mapTemples() {
+  return S.temples.filter(t => hasLL(t) && (
+    S.mapKind === 'all' || (S.mapKind === 'toat' ? t.toat : t.kind === S.mapKind)));
+}
+
+function fitAll(animate = true) {
+  const ts = mapTemples();
+  if (!map) return;
+  if (ts.length) map.fitBounds(L.latLngBounds(ts.map(t => [t.lat, t.lng])), { padding: [50, 50], maxZoom: 14, animate });
+  else map.fitBounds(JAPAN, { animate });
+}
+
+function renderMap() {
+  const empty = $('#map-empty');
+  if (!window.L) {
+    empty.hidden = false;
+    empty.innerHTML = `<p>La carte a besoin d'internet pour se charger la première fois.</p><button class="btn" onclick="location.reload()">Réessayer</button>`;
+    return;
+  }
+  if (!map) {
+    map = L.map('map', { zoomControl: false, worldCopyJump: true });
+    L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_ATTR }).addTo(map);
+    markers = L.layerGroup().addTo(map);
+    map.fitBounds(JAPAN);
+    map.on('click', hidePeek);
+  }
+  requestAnimationFrame(() => map.invalidateSize());
+  markers.clearLayers();
+  const ts = mapTemples();
+  ts.sort((a, b) => (a.toat ? 1 : 0) - (b.toat ? 1 : 0)).forEach(t => {
+    L.marker([t.lat, t.lng], { icon: pinIcon(t), zIndexOffset: t.toat ? 500 : 0, title: t.name })
+      .on('click', () => showPeek(t.id)).addTo(markers);
+  });
+  const noPos = S.temples.filter(t => !hasLL(t)).length;
+  if (!S.temples.length) {
+    empty.hidden = false;
+    empty.innerHTML = `<p><b>Ta carte est vide.</b><br>Touche <span class="seal-inline">＋</span> pour ajouter ton premier temple.</p>`;
+  } else if (noPos) {
+    empty.hidden = false;
+    empty.innerHTML = `<a href="#/list" class="chip">${noPos} temple${noPos > 1 ? 's' : ''} sans position</a>`;
+  } else empty.hidden = true;
+
+  if (S.focus) {
+    const t = S.temples.find(x => x.id === S.focus);
+    S.focus = null;
+    if (t && hasLL(t)) { map.setView([t.lat, t.lng], 15); showPeek(t.id); }
+  } else if (!fitted && ts.length) { fitAll(false); fitted = true; }
+}
+
+function showPeek(id) {
+  const t = S.temples.find(x => x.id === id);
+  if (!t) return;
+  const i = info(t);
+  const el = $('#peek');
+  el.hidden = false;
+  el.innerHTML = `
+    <a class="peek-card" href="#/temple/${t.id}">
+      ${i.photoIds[0] ? `<div class="cover"><img data-photo="${i.photoIds[0]}" alt=""></div>` : `<div class="cover cover-empty k-${t.kind}">${kindMark(t.kind)}</div>`}
+      <div class="peek-main">
+        <div class="peek-title"><b>${esc(t.name)}</b>${t.toat ? toatBadge() : ''}</div>
+        ${t.nameJp ? `<div class="jp">${esc(t.nameJp)}</div>` : ''}
+        <div class="row">${stars(t.rating)}<span class="muted">${esc(place(t))}</span></div>
+        <div class="row muted">${i.items.map(k => `<span class="item-tag">${ITEMS[k]?.icon || ''} ${ITEMS[k]?.short || k}</span>`).join('')} ${i.total ? `· ${yen(i.total)}` : ''}</div>
+      </div>
+      <span class="chev">›</span>
+    </a>`;
+  hydratePhotos(el);
+}
+function hidePeek() { $('#peek').hidden = true; }
+
+function pickOnMap(start, kind) {
+  return new Promise(res => {
+    let result = null;
+    const sh = openSheet(`
+      <header class="sheet-head"><button class="icon-btn" data-close aria-label="Fermer">✕</button>
+        <h2>Placer le temple</h2><button class="btn small primary" data-ok>Valider</button></header>
+      <div class="picker"><div class="picker-map"></div><p class="picker-hint">Touche la carte pour poser l'épingle, puis fais-la glisser pour ajuster.</p></div>`, 'full');
+    if (!window.L) {
+      $('.picker-map', sh).innerHTML = '<p class="pad">La carte n\'est pas disponible hors connexion.</p>';
+      sh.parentElement._onClose = () => res(null);
+      return;
+    }
+    const m = L.map($('.picker-map', sh), { zoomControl: true });
+    L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_ATTR }).addTo(m);
+    const others = S.temples.filter(hasLL);
+    if (start) m.setView(start, 16);
+    else if (map && S.temples.length) m.setView(map.getCenter(), Math.max(map.getZoom(), 6));
+    else if (others.length) m.setView([others.at(-1).lat, others.at(-1).lng], 12);
+    else m.fitBounds(JAPAN);
+    let mk = null;
+    const place = ll => {
+      if (mk) mk.setLatLng(ll);
+      else mk = L.marker(ll, { draggable: true, icon: pinIcon({ kind }) }).addTo(m);
+      $('[data-ok]', sh).disabled = false;
+    };
+    if (start) place(start);
+    else $('[data-ok]', sh).disabled = true;
+    m.on('click', e => place(e.latlng));
+    setTimeout(() => m.invalidateSize(), 300);
+    $('[data-ok]', sh).addEventListener('click', () => { result = mk && mk.getLatLng(); closeSheet(); });
+    sh.parentElement._onClose = () => { m.remove(); res(result); };
+  });
+}
+
+/* ---------- Liste ---------- */
+function yearsPresent() {
+  return [...new Set(S.purchases.map(p => (p.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+}
+
+function filteredTemples() {
+  const f = S.f, q = norm(f.q).trim();
+  let list = S.temples.map(info).filter(t => {
+    if (f.pref && t.prefecture !== f.pref) return false;
+    if (f.city && t.city !== f.city) return false;
+    if (f.kind && t.kind !== f.kind) return false;
+    if (f.item && !t.items.includes(f.item)) return false;
+    if (f.year && !t.ps.some(p => (p.date || '').startsWith(f.year))) return false;
+    if (f.rating && (t.rating || 0) < +f.rating) return false;
+    if (f.toat && !t.toat) return false;
+    if (q) {
+      const hay = norm([t.name, t.nameJp, t.city, t.prefecture, prefJa(t.prefecture), t.comment,
+        ...t.ps.map(p => p.note), ...t.ps.map(p => ITEMS[p.item]?.label)].join(' '));
+      if (!q.split(/\s+/).every(w => hay.includes(w))) return false;
+    }
+    return true;
+  });
+  const dateOf = t => t.lastDate || new Date(t.createdAt || 0).toISOString().slice(0, 10);
+  const cmp = {
+    recent: (a, b) => dateOf(b).localeCompare(dateOf(a)),
+    old: (a, b) => (a.firstDate || dateOf(a)).localeCompare(b.firstDate || dateOf(b)),
+    rating: (a, b) => (b.toat - a.toat) || ((b.rating || 0) - (a.rating || 0)) || dateOf(b).localeCompare(dateOf(a)),
+    spent: (a, b) => b.total - a.total,
+    cheap: (a, b) => a.total - b.total,
+    name: (a, b) => a.name.localeCompare(b.name, 'fr'),
+    pref: (a, b) => prefIndex(a.prefecture) - prefIndex(b.prefecture) || a.name.localeCompare(b.name, 'fr'),
+  }[S.sort] || (() => 0);
+  return list.sort(cmp);
+}
+
+function renderFilters() {
+  const f = S.f;
+  const prefs = [...new Set(S.temples.map(t => t.prefecture).filter(Boolean))].sort((a, b) => prefIndex(a) - prefIndex(b));
+  const cities = [...new Set(S.temples.filter(t => !f.pref || t.prefecture === f.pref).map(t => t.city).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+  const opt = (v, label, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
+  $('#filters').innerHTML = `
+    <div class="grid2">
+      <label class="field"><span>Préfecture</span><select data-f="pref">${opt('', 'Toutes', f.pref)}${prefs.map(p => opt(p, `${p} ${prefJa(p)}`, f.pref)).join('')}</select></label>
+      <label class="field"><span>Ville</span><select data-f="city">${opt('', 'Toutes', f.city)}${cities.map(c => opt(c, c, f.city)).join('')}</select></label>
+      <label class="field"><span>Temple / sanctuaire</span><select data-f="kind">${opt('', 'Tous', f.kind)}${Object.entries(KINDS).map(([k, v]) => opt(k, `${v.mark} ${v.label}`, f.kind)).join('')}</select></label>
+      <label class="field"><span>Acheté</span><select data-f="item">${opt('', 'Tout', f.item)}${Object.entries(ITEMS).map(([k, v]) => opt(k, v.label, f.item)).join('')}</select></label>
+      <label class="field"><span>Année</span><select data-f="year">${opt('', 'Toutes', f.year)}${yearsPresent().map(y => opt(y, y, f.year)).join('')}</select></label>
+      <label class="field"><span>Note minimum</span><select data-f="rating">${opt('', 'Toutes', f.rating)}${[1, 2, 3, 4].map(n => opt(String(n), '★'.repeat(n) + ' et +', f.rating)).join('')}</select></label>
+    </div>
+    <div class="filters-foot">
+      <label class="check"><input type="checkbox" data-f="toat"${f.toat ? ' checked' : ''}> Seulement les TOAT</label>
+      <button class="btn ghost small" id="reset-filters">Tout effacer</button>
+    </div>`;
+}
+
+function activeFilterCount() {
+  return ['pref', 'city', 'kind', 'item', 'year', 'rating', 'toat'].filter(k => S.f[k]).length;
+}
+
+function renderResults() {
+  const list = filteredTemples();
+  const n = activeFilterCount();
+  const fc = $('#filter-count');
+  fc.hidden = !n; fc.textContent = n;
+  const total = list.reduce((s, t) => s + t.total, 0);
+  const count = list.reduce((s, t) => s + t.ps.length, 0);
+  $('#list-summary').textContent = S.temples.length
+    ? `${list.length} temple${list.length > 1 ? 's' : ''} · ${count} achat${count > 1 ? 's' : ''}${total ? ' · ' + yen(total) : ''}`
+    : '';
+  const el = $('#results');
+  if (!S.temples.length) {
+    el.innerHTML = `<div class="empty"><div class="empty-seal">御朱印</div><p>Aucun goshuin pour l'instant.</p><button class="btn primary" data-action="add">Ajouter un temple</button></div>`;
+    return;
+  }
+  if (!list.length) {
+    el.innerHTML = `<div class="empty"><p>Aucun temple ne correspond.</p><button class="btn" data-action="reset">Effacer la recherche et les filtres</button></div>`;
+    return;
+  }
+  el.innerHTML = list.map(t => `
+    <a class="card" href="#/temple/${t.id}">
+      ${t.photoIds[0] ? `<div class="cover"><img data-photo="${t.photoIds[0]}" alt="" loading="lazy"></div>` : `<div class="cover cover-empty k-${t.kind}">${kindMark(t.kind)}</div>`}
+      <div class="card-main">
+        <div class="card-title"><b>${esc(t.name)}</b>${t.toat ? toatBadge() : ''}</div>
+        ${t.nameJp ? `<div class="jp">${esc(t.nameJp)}</div>` : ''}
+        <div class="muted small">${esc(place(t) || '—')}</div>
+        <div class="row">${stars(t.rating)}${t.lastDate ? `<span class="muted small">${fmtShort(t.lastDate)}</span>` : ''}</div>
+        <div class="row tags">${t.items.map(k => `<span class="item-tag">${ITEMS[k]?.icon || ''} ${ITEMS[k]?.short || k}</span>`).join('')}${t.total ? `<span class="price">${yen(t.total)}</span>` : ''}</div>
+      </div>
+    </a>`).join('');
+  hydratePhotos(el);
+}
+
+function renderList() {
+  $('#q').value = S.f.q;
+  $('#sort').value = S.sort;
+  if (!$('#filters').hidden) renderFilters();
+  renderResults();
+}
+
+/* ---------- Fiche temple ---------- */
+function renderDetail() {
+  const t = S.temples.find(x => x.id === S.detailId);
+  const el = $('.view-detail');
+  if (!t) { el.innerHTML = `<div class="empty"><p>Ce temple n'existe plus.</p><a class="btn" href="#/list">Retour à la liste</a></div>`; return; }
+  const i = info(t);
+  const k = KINDS[t.kind] || KINDS.tera;
+  el.innerHTML = `
+    <div class="detail-top">
+      <button class="icon-btn" data-action="back" aria-label="Retour">‹</button>
+      <div class="detail-actions">
+        ${hasLL(t) ? `<button class="icon-btn" data-action="show-map" aria-label="Voir sur la carte"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></button>` : ''}
+        <button class="icon-btn" data-action="edit-temple" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button>
+      </div>
+    </div>
+    ${i.photoIds.length ? `<div class="gallery">${i.photoIds.map((id, n) => `<button class="thumb" data-action="view" data-ids="${i.photoIds.join(',')}" data-n="${n}"><img data-photo="${id}" alt=""></button>`).join('')}</div>`
+      : `<div class="gallery-empty k-${t.kind}"><span>${k.mark}</span></div>`}
+    <div class="detail-head">
+      <div class="badges"><span class="kind-badge k-${t.kind}">${k.mark} ${k.label} ${k.sub}</span>${t.toat ? toatBadge() : ''}</div>
+      <h1>${esc(t.name)}</h1>
+      ${t.nameJp ? `<div class="jp big">${esc(t.nameJp)}</div>` : ''}
+      <div class="muted">${esc([sameCity(t) ? '' : t.city, t.prefecture ? `${t.prefecture} ${prefJa(t.prefecture)}` : ''].filter(Boolean).join(' · ') || 'Lieu non renseigné')}</div>
+      <div class="rate-line">${stars(t.rating, 'rate')}${!t.rating ? '<span class="muted small">Pas encore noté</span>' : ''}</div>
+    </div>
+    <div class="stat-row">
+      <div><b>${i.ps.length}</b><span>achat${i.ps.length > 1 ? 's' : ''}</span></div>
+      <div><b>${i.total ? yen(i.total) : '—'}</b><span>dépensé</span></div>
+      <div><b>${i.firstDate ? fmtShort(i.firstDate) : '—'}</b><span>1re visite</span></div>
+    </div>
+    ${t.comment ? `<div class="comment">${esc(t.comment).replace(/\n/g, '<br>')}</div>` : ''}
+    <h2 class="section-title">Achats</h2>
+    <div class="purchases">
+      ${i.ps.map(p => `
+        <div class="purchase">
+          <div class="p-head">
+            <span class="p-icon">${ITEMS[p.item]?.icon || '他'}</span>
+            <div class="p-main"><b>${ITEMS[p.item]?.label || 'Autre'}</b>${p.note ? `<div class="muted small">${esc(p.note)}</div>` : ''}
+              <div class="muted small">${fmtDate(p.date)}</div></div>
+            <div class="p-price">${yen(p.price)}</div>
+            <button class="icon-btn small" data-action="edit-purchase" data-id="${p.id}" aria-label="Modifier l'achat"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button>
+          </div>
+          ${(p.photoIds || []).length ? `<div class="p-photos">${p.photoIds.map((id, n) => `<button class="thumb" data-action="view" data-ids="${p.photoIds.join(',')}" data-n="${n}"><img data-photo="${id}" alt=""></button>`).join('')}</div>` : ''}
+        </div>`).join('') || '<p class="muted pad-s">Aucun achat enregistré.</p>'}
+    </div>
+    <button class="btn primary wide" data-action="add-purchase">＋ Ajouter un achat</button>
+    <div class="spacer"></div>`;
+  hydratePhotos(el);
+}
+
+/* ---------- Collection ---------- */
+async function renderCollection() {
+  const el = $('.view-collection');
+  const all = S.temples.map(info);
+  const total = all.reduce((s, t) => s + t.total, 0);
+  const goshuins = S.purchases.filter(p => p.item === 'ecrit' || p.item === 'imprime').length;
+  const carnets = S.purchases.filter(p => p.item === 'goshuincho').length;
+  const prefs = new Set(S.temples.map(t => t.prefecture).filter(Boolean));
+  const toats = S.temples.filter(t => t.toat);
+  const last = +localStorage.getItem('lastExport') || 0;
+  const days = last ? Math.floor((Date.now() - last) / 864e5) : null;
+  let usage = '';
+  try {
+    const est = await navigator.storage?.estimate?.();
+    if (est?.usage) usage = `${(est.usage / 1048576).toFixed(1)} Mo utilisés sur ce téléphone`;
+  } catch {}
+  const persisted = await navigator.storage?.persisted?.().catch(() => false);
+  el.innerHTML = `
+    <h1 class="title">Collection</h1>
+    <div class="stats">
+      <div><b>${S.temples.length}</b><span>temples & sanctuaires</span></div>
+      <div><b>${goshuins}</b><span>goshuins</span></div>
+      <div><b>${carnets}</b><span>carnet${carnets > 1 ? 's' : ''}</span></div>
+      <div><b>${total ? yen(total) : '¥0'}</b><span>dépensés</span></div>
+    </div>
+
+    <h2 class="section-title">Préfectures visitées <small>${prefs.size} / 47</small></h2>
+    <div class="pref-grid">${PREFECTURES.map(p => `<button class="pref${prefs.has(p.fr) ? ' on' : ''}" ${prefs.has(p.fr) ? `data-action="filter-pref" data-pref="${esc(p.fr)}"` : 'disabled'} title="${p.fr}">${p.ja.replace(/[都府県]$/, '')}</button>`).join('')}</div>
+
+    <h2 class="section-title">Temples of all time <small>${toats.length} / ${TOAT_MAX}</small></h2>
+    <div class="toat-slots">${Array.from({ length: TOAT_MAX }, (_, n) => toats[n]
+      ? `<a class="toat-slot on" href="#/temple/${toats[n].id}"><span>${n + 1}</span>${esc(toats[n].name)}</a>`
+      : `<div class="toat-slot"><span>${n + 1}</span><i class="muted">Libre</i></div>`).join('')}</div>
+
+    <h2 class="section-title">Sauvegarde</h2>
+    <div class="panel">
+      <p class="small">Tes goshuins et tes photos sont enregistrés <b>uniquement sur ce téléphone</b>. Exporte régulièrement un fichier de sauvegarde et range-le dans iCloud, Google Drive ou tes fichiers.</p>
+      <p class="small ${days === null || days > 14 ? 'warn' : 'muted'}">${days === null ? 'Aucune sauvegarde faite pour l\'instant.' : days === 0 ? 'Dernière sauvegarde : aujourd\'hui.' : `Dernière sauvegarde : il y a ${days} jour${days > 1 ? 's' : ''}.`}</p>
+      <div class="btn-col">
+        <button class="btn primary" data-action="export">Exporter une sauvegarde</button>
+        <label class="btn">Importer une sauvegarde<input type="file" accept=".json,application/json" id="import-file" hidden></label>
+      </div>
+      <p class="muted small">${usage}${usage && persisted ? ' · ' : ''}${persisted ? 'stockage protégé' : ''}</p>
+    </div>
+
+    <h2 class="section-title">Installer l'app</h2>
+    <div class="panel small">
+      <p><b>iPhone</b> : dans Safari, bouton Partager → « Sur l'écran d'accueil ».</p>
+      <p><b>Android</b> : dans Chrome, menu ⋮ → « Installer l'application » ou « Ajouter à l'écran d'accueil ».</p>
+      <p class="muted">Pour partager l'app, envoie simplement le lien de cette page. Chacun aura sa propre collection.</p>
+    </div>
+
+    <button class="btn danger-ghost wide" data-action="wipe">Effacer toute ma collection</button>
+    <p class="muted small center">Carte © OpenStreetMap · Goshuin v1</p>
+    <div class="spacer"></div>`;
+}
+
+/* ---------- Formulaire temple ---------- */
+function templeForm(existing) {
+  const isNew = !existing;
+  const t = existing ? { ...existing } : { id: db.uid(), kind: 'tera', rating: 0, toat: false, createdAt: Date.now() };
+  const toatUsed = S.temples.filter(x => x.toat && x.id !== t.id).length;
+  const toatFull = toatUsed >= TOAT_MAX && !t.toat;
+  const sh = openSheet(`
+    <header class="sheet-head"><button class="icon-btn" data-close aria-label="Fermer">✕</button>
+      <h2>${isNew ? 'Nouveau temple' : 'Modifier le temple'}</h2>
+      <button class="btn small primary" data-save>Enregistrer</button></header>
+    <form class="sheet-body" novalidate>
+      <div class="field">
+        <span>Trouver le lieu</span>
+        <div class="search-row"><input type="search" name="where" placeholder="Ex. Kiyomizu-dera Kyoto" enterkeyhint="search" autocomplete="off">
+          <button type="button" class="btn" data-search>Chercher</button></div>
+        <div class="results-box" hidden></div>
+        <div class="loc-row"><span class="loc-status"></span><button type="button" class="btn ghost small" data-pick>Placer sur la carte</button></div>
+      </div>
+      <label class="field"><span>Nom</span><input name="name" placeholder="Kiyomizu-dera" autocomplete="off"><div class="dup"></div></label>
+      <label class="field"><span>Nom japonais</span><input name="nameJp" lang="ja" placeholder="清水寺" autocomplete="off"></label>
+      <div class="field"><span>Type</span>
+        <div class="seg" data-kinds>${Object.entries(KINDS).map(([k, v]) => `<button type="button" data-kind="${k}"><b>${v.mark}</b> ${v.label} <small>${v.sub}</small></button>`).join('')}</div></div>
+      <div class="grid2">
+        <label class="field"><span>Préfecture</span><select name="prefecture"><option value="">—</option>${PREFECTURES.map(p => `<option value="${p.fr}">${p.fr} ${p.ja}</option>`).join('')}</select></label>
+        <label class="field"><span>Ville</span><input name="city" placeholder="Kyōto" autocomplete="off"></label>
+      </div>
+      <div class="field"><span>Note</span><div class="rate-line" data-rating></div></div>
+      <label class="toat-row${toatFull ? ' disabled' : ''}">
+        <input type="checkbox" name="toat"${toatFull ? ' disabled' : ''}>
+        <span>${toatBadge()} <b>Temple of all time</b><br><small class="muted">${toatFull ? `Les ${TOAT_MAX} places sont prises : retire la mention d'un autre temple d'abord.` : `${toatUsed} / ${TOAT_MAX} déjà attribuées`}</small></span>
+      </label>
+      <label class="field"><span>Commentaire</span><textarea name="comment" rows="4" placeholder="Souvenirs, accueil, anecdote…"></textarea></label>
+      ${isNew ? '' : '<button type="button" class="btn danger-ghost wide" data-delete>Supprimer ce temple</button>'}
+    </form>`, 'full');
+
+  const form = $('form', sh);
+  const F = n => form.elements[n];
+  F('name').value = t.name || '';
+  F('nameJp').value = t.nameJp || '';
+  F('prefecture').value = t.prefecture || '';
+  F('city').value = t.city || '';
+  F('comment').value = t.comment || '';
+  F('toat').checked = !!t.toat;
+
+  const paintKind = () => $$('[data-kind]', sh).forEach(b => b.classList.toggle('on', b.dataset.kind === t.kind));
+  const paintRating = () => {
+    $('[data-rating]', sh).innerHTML = stars(t.rating, 'form-rate') + `<span class="muted small">${t.rating ? `${t.rating} / 4` : 'Pas de note'}</span>`;
+  };
+  const paintLoc = () => {
+    $('.loc-status', sh).innerHTML = hasLL(t)
+      ? `📍 Position enregistrée <small class="muted">(${t.lat.toFixed(4)}, ${t.lng.toFixed(4)})</small>`
+      : '<span class="muted">Pas encore de position sur la carte</span>';
+    $('[data-pick]', sh).textContent = hasLL(t) ? 'Ajuster sur la carte' : 'Placer sur la carte';
+  };
+  paintKind(); paintRating(); paintLoc();
+
+  const applyPlace = (p, overwrite) => {
+    t.lat = p.lat; t.lng = p.lng;
+    const set = (n, v) => { if (v && (overwrite || !F(n).value)) F(n).value = v; };
+    set('name', p.name || (overwrite ? p.label : ''));
+    set('nameJp', p.nameJp);
+    set('prefecture', p.prefecture);
+    set('city', p.city);
+    if (p.kind && (overwrite || isNew)) { t.kind = p.kind; paintKind(); }
+    paintLoc();
+  };
+
+  const doSearch = async () => {
+    const q = F('where').value.trim();
+    const box = $('.results-box', sh);
+    if (!q) return;
+    box.hidden = false;
+    box.innerHTML = '<p class="muted pad-s">Recherche…</p>';
+    try {
+      const rs = await searchPlace(q);
+      box.innerHTML = rs.length
+        ? rs.map((r, n) => `<button type="button" class="result" data-r="${n}"><b>${esc(r.label)}</b><small>${esc(r.address)}</small></button>`).join('')
+        : '<p class="muted pad-s">Aucun résultat. Essaie un autre nom (en romaji ou en japonais), ou place le temple sur la carte.</p>';
+      box.onclick = e => {
+        const b = e.target.closest('[data-r]');
+        if (!b) return;
+        applyPlace(rs[+b.dataset.r], true);
+        box.hidden = true;
+        F('where').value = '';
+        toast('Lieu trouvé, vérifie les informations');
+      };
+    } catch {
+      box.innerHTML = '<p class="muted pad-s">La recherche a besoin d\'internet. Tu peux placer le temple sur la carte plus tard.</p>';
+    }
+  };
+
+  // Doublons
+  F('name').addEventListener('input', () => {
+    const v = norm(F('name').value).trim();
+    const d = v.length > 2 && S.temples.find(x => x.id !== t.id && (norm(x.name).includes(v) || v.includes(norm(x.name))));
+    $('.dup', sh).innerHTML = d ? `Déjà dans ta collection : <a href="#/temple/${d.id}" data-goto="${d.id}">${esc(d.name)}</a>` : '';
+  });
+
+  sh.addEventListener('click', async e => {
+    const b = e.target.closest('button, a');
+    if (!b) return;
+    if (b.dataset.goto) { e.preventDefault(); await closeSheet(); location.hash = `#/temple/${b.dataset.goto}`; return; }
+    if (b.dataset.kind) { t.kind = b.dataset.kind; paintKind(); }
+    else if (b.dataset.action === 'form-rate') { const v = +b.dataset.value; t.rating = t.rating === v ? 0 : v; paintRating(); }
+    else if (b.hasAttribute('data-search')) doSearch();
+    else if (b.hasAttribute('data-pick')) {
+      const ll = await pickOnMap(hasLL(t) ? [t.lat, t.lng] : null, t.kind);
+      if (!ll) return;
+      t.lat = ll.lat; t.lng = ll.lng; paintLoc();
+      reversePlace(ll.lat, ll.lng).then(p => p && applyPlace({ ...p, lat: ll.lat, lng: ll.lng, name: '', label: '' }, false)).catch(() => {});
+    }
+    else if (b.hasAttribute('data-delete')) {
+      const n = S.purchases.filter(p => p.templeId === t.id).length;
+      const ok = await ask('Supprimer ce temple ?', `${esc(t.name)} et ${n ? `ses ${n} achat${n > 1 ? 's' : ''} (avec les photos)` : 'sa fiche'} seront effacés définitivement de ce téléphone.`,
+        [{ label: 'Supprimer définitivement', value: true, cls: 'danger' }]);
+      if (!ok) return;
+      await db.deleteTemple(t.id);
+      await load();
+      await closeSheet();
+      toast('Temple supprimé');
+      location.hash = '#/list';
+    }
+    else if (b.hasAttribute('data-save')) save();
+  });
+  F('where').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } });
+  form.addEventListener('submit', e => { e.preventDefault(); });
+
+  async function save() {
+    t.name = F('name').value.trim();
+    if (!t.name) { F('name').focus(); toast('Donne un nom au temple'); return; }
+    t.nameJp = F('nameJp').value.trim();
+    t.prefecture = F('prefecture').value;
+    t.city = F('city').value.trim();
+    t.comment = F('comment').value.trim();
+    t.toat = F('toat').checked;
+    if (t.toat && S.temples.filter(x => x.toat && x.id !== t.id).length >= TOAT_MAX) { toast(`Maximum ${TOAT_MAX} TOAT`); return; }
+    t.updatedAt = Date.now();
+    await db.put('temples', t);
+    navigator.storage?.persist?.().catch(() => {});
+    await load();
+    await closeSheet();
+    if (isNew) {
+      location.hash = `#/temple/${t.id}`;
+      setTimeout(() => purchaseForm(t.id), 150);
+    } else { toast('Enregistré'); render(); }
+  }
+}
+
+/* ---------- Formulaire achat ---------- */
+function purchaseForm(templeId, existing, presetDate) {
+  const isNew = !existing;
+  const temple = S.temples.find(x => x.id === templeId);
+  const p = existing
+    ? { ...existing, photoIds: [...(existing.photoIds || [])] }
+    : { id: db.uid(), templeId, date: presetDate || today(), item: 'ecrit', price: '', note: '', photoIds: [], createdAt: Date.now() };
+  const photos = p.photoIds.map(id => ({ id, existing: true }));
+  const removed = [];
+
+  const sh = openSheet(`
+    <header class="sheet-head"><button class="icon-btn" data-close aria-label="Fermer">✕</button>
+      <h2>${isNew ? 'Nouvel achat' : 'Modifier l\'achat'}<small>${esc(temple?.name || '')}</small></h2>
+      <button class="btn small primary" data-save>Enregistrer</button></header>
+    <form class="sheet-body" novalidate>
+      <div class="field"><span>Qu'avez-vous acheté ?</span>
+        <div class="item-grid">${Object.entries(ITEMS).map(([k, v]) => `<button type="button" data-item="${k}"><b>${v.icon}</b>${v.label}</button>`).join('')}</div></div>
+      <label class="field"><span>Précision <small class="muted">(facultatif)</small></span><input name="note" placeholder="Édition limitée, saisonnier…" autocomplete="off"></label>
+      <div class="grid2">
+        <label class="field"><span>Date</span><input type="date" name="date"></label>
+        <label class="field"><span>Prix</span><div class="yen-input"><i>¥</i><input name="price" type="number" inputmode="numeric" min="0" step="1" placeholder="500"></div></label>
+      </div>
+      <div class="field"><span>Photos</span>
+        <div class="photo-grid"></div></div>
+      ${isNew ? '<button type="button" class="btn wide" data-save-more>Enregistrer et ajouter un autre achat</button>' : '<button type="button" class="btn danger-ghost wide" data-delete>Supprimer cet achat</button>'}
+    </form>`, 'full');
+
+  const form = $('form', sh);
+  const F = n => form.elements[n];
+  F('note').value = p.note || '';
+  F('date').value = p.date || today();
+  F('price').value = p.price ?? '';
+
+  const notePh = { ecrit: 'Édition limitée, saisonnier…', imprime: 'Édition limitée, saisonnier…', goshuincho: 'Couleur, motif du carnet…', autre: 'Omamori, ema…' };
+  const paintItem = () => {
+    $$('[data-item]', sh).forEach(b => b.classList.toggle('on', b.dataset.item === p.item));
+    F('note').placeholder = notePh[p.item] || '';
+  };
+  const paintPhotos = () => {
+    const g = $('.photo-grid', sh);
+    g.innerHTML = photos.map((ph, n) => `<div class="thumb">${ph.url ? `<img src="${ph.url}" alt="">` : `<img data-photo="${ph.id}" alt="">`}<button type="button" class="rm" data-rm="${n}" aria-label="Retirer">✕</button></div>`).join('') +
+      `<label class="thumb add-photo"><input type="file" accept="image/*" multiple hidden><span>＋<small>Photo</small></span></label>`;
+    hydratePhotos(g);
+    $('input[type=file]', g).addEventListener('change', async e => {
+      const files = [...e.target.files];
+      if (!files.length) return;
+      toast(files.length > 1 ? 'Préparation des photos…' : 'Préparation de la photo…');
+      for (const f of files) {
+        try {
+          const blob = await compress(f);
+          photos.push({ id: db.uid(), blob, url: URL.createObjectURL(blob) });
+        } catch { toast('Impossible de lire une photo'); }
+      }
+      paintPhotos();
+    });
+  };
+  paintItem(); paintPhotos();
+
+  sh.addEventListener('click', async e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.item) { p.item = b.dataset.item; paintItem(); }
+    else if (b.dataset.rm != null) {
+      const [ph] = photos.splice(+b.dataset.rm, 1);
+      if (ph.existing) removed.push(ph.id);
+      paintPhotos();
+    }
+    else if (b.hasAttribute('data-save')) save(false);
+    else if (b.hasAttribute('data-save-more')) save(true);
+    else if (b.hasAttribute('data-delete')) {
+      const ok = await ask('Supprimer cet achat ?', 'L\'achat et ses photos seront effacés définitivement.', [{ label: 'Supprimer', value: true, cls: 'danger' }]);
+      if (!ok) return;
+      await db.deletePurchase(existing);
+      await load();
+      await closeSheet();
+      toast('Achat supprimé');
+      render();
+    }
+  });
+
+  async function save(more) {
+    p.note = F('note').value.trim();
+    p.date = F('date').value || today();
+    const pr = F('price').value;
+    p.price = pr === '' ? '' : Math.max(0, Math.round(+pr));
+    for (const ph of photos) if (!ph.existing) await db.put('photos', { id: ph.id, blob: ph.blob, createdAt: Date.now() });
+    for (const id of removed) { await db.del('photos', id); urlCache.delete(id); }
+    p.photoIds = photos.map(ph => ph.id);
+    photos.forEach(ph => { if (ph.url) urlCache.set(ph.id, ph.url); });
+    p.updatedAt = Date.now();
+    await db.put('purchases', p);
+    navigator.storage?.persist?.().catch(() => {});
+    await load();
+    await closeSheet();
+    render();
+    toast('Achat enregistré');
+    if (more) setTimeout(() => purchaseForm(templeId, null, p.date), 150);
+  }
+}
+
+/* ---------- Sauvegarde ---------- */
+const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+
+async function exportData() {
+  toast('Préparation de la sauvegarde…');
+  const [temples, purchases, photos] = await Promise.all([db.getAll('temples'), db.getAll('purchases'), db.getAll('photos')]);
+  const ph = [];
+  for (const p of photos) ph.push({ id: p.id, createdAt: p.createdAt, data: await blobToDataURL(p.blob) });
+  const json = JSON.stringify({ app: 'goshuin', version: 1, exportedAt: new Date().toISOString(), temples, purchases, photos: ph });
+  const name = `goshuin-sauvegarde-${today()}.json`;
+  const file = new File([json], name, { type: 'application/json' });
+  let done = false;
+  if (navigator.canShare?.({ files: [file] }) && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+    try { await navigator.share({ files: [file], title: 'Sauvegarde Goshuin' }); done = true; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  if (!done) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+  localStorage.setItem('lastExport', Date.now());
+  toast('Sauvegarde exportée');
+  updateBackupDot();
+  if (S.view === 'collection') renderCollection();
+}
+
+async function importData(file) {
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { toast('Ce fichier n\'est pas une sauvegarde valide'); return; }
+  if (data?.app !== 'goshuin' || !Array.isArray(data.temples)) { toast('Ce fichier n\'est pas une sauvegarde Goshuin'); return; }
+  const mode = await ask('Importer la sauvegarde',
+    `Le fichier contient ${data.temples.length} temple(s), ${data.purchases?.length || 0} achat(s) et ${data.photos?.length || 0} photo(s)${data.exportedAt ? `, exporté le ${new Date(data.exportedAt).toLocaleDateString('fr-FR')}` : ''}.`,
+    [{ label: 'Ajouter à ma collection', value: 'merge' },
+     { label: 'Remplacer toute ma collection', value: 'replace', cls: 'danger' }]);
+  if (!mode) return;
+  toast('Import en cours…');
+  const photos = [];
+  for (const p of data.photos || []) {
+    try { photos.push({ id: p.id, createdAt: p.createdAt, blob: await (await fetch(p.data)).blob() }); } catch {}
+  }
+  if (mode === 'replace') { await db.clearAll(); urlCache.clear(); }
+  await db.bulkPut({ temples: data.temples, purchases: data.purchases || [], photos });
+  await load();
+  fitted = false;
+  const n = S.temples.filter(t => t.toat).length;
+  toast(n > TOAT_MAX ? `Import terminé. Attention : ${n} TOAT, le maximum est ${TOAT_MAX}.` : 'Import terminé');
+  render();
+}
+
+function updateBackupDot() {
+  const last = +localStorage.getItem('lastExport') || 0;
+  $('#backup-dot').hidden = !(S.purchases.length && (!last || Date.now() - last > 14 * 864e5));
+}
+
+/* ---------- Navigation ---------- */
+function route() {
+  const [view, id] = (location.hash.replace(/^#\/?/, '') || 'map').split('/');
+  S.view = ['map', 'list', 'temple', 'collection'].includes(view) ? view : 'map';
+  S.detailId = id || null;
+  $$('.view').forEach(v => { v.hidden = v.dataset.view !== S.view; });
+  $$('.tab[data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === S.view));
+  document.body.dataset.view = S.view;
+  if (S.view !== 'map') hidePeek();
+  render();
+  if (S.view === 'temple') window.scrollTo(0, 0);
+}
+
+function render() {
+  updateBackupDot();
+  if (S.view === 'map') renderMap();
+  else if (S.view === 'list') renderList();
+  else if (S.view === 'temple') renderDetail();
+  else if (S.view === 'collection') renderCollection();
+}
+
+/* ---------- Événements globaux ---------- */
+function bind() {
+  window.addEventListener('hashchange', route);
+  $('#add-btn').addEventListener('click', () => templeForm());
+
+  $('#map-kind').addEventListener('click', e => {
+    const b = e.target.closest('[data-kind]');
+    if (!b) return;
+    S.mapKind = b.dataset.kind;
+    $$('#map-kind button').forEach(x => x.classList.toggle('on', x === b));
+    hidePeek();
+    renderMap();
+    fitAll();
+  });
+  $('#map-fit').addEventListener('click', () => fitAll());
+
+  $('#q').addEventListener('input', e => { S.f.q = e.target.value; renderResults(); });
+  $('#sort').addEventListener('change', e => { S.sort = e.target.value; localStorage.setItem('sort', S.sort); renderResults(); });
+  $('#filter-toggle').addEventListener('click', e => {
+    const f = $('#filters');
+    f.hidden = !f.hidden;
+    e.currentTarget.setAttribute('aria-expanded', String(!f.hidden));
+    if (!f.hidden) renderFilters();
+  });
+  $('#filters').addEventListener('change', e => {
+    const k = e.target.dataset.f;
+    if (!k) return;
+    S.f[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    if (k === 'pref') S.f.city = '';
+    renderFilters();
+    renderResults();
+  });
+
+  const resetFilters = () => {
+    S.f = { q: '', pref: '', city: '', kind: '', item: '', year: '', rating: '', toat: false };
+    renderList();
+  };
+
+  document.addEventListener('click', async e => {
+    if (e.target.closest('#reset-filters')) { resetFilters(); return; }
+    const b = e.target.closest('[data-action]');
+    if (!b || b.closest('.sheet')) return;
+    const a = b.dataset.action;
+    const t = S.temples.find(x => x.id === S.detailId);
+    if (a === 'add') templeForm();
+    else if (a === 'reset') resetFilters();
+    else if (a === 'back') { if (sessionStorage.getItem('nav')) history.back(); else location.hash = '#/list'; }
+    else if (a === 'edit-temple' && t) templeForm(t);
+    else if (a === 'add-purchase' && t) purchaseForm(t.id);
+    else if (a === 'edit-purchase') { const p = S.purchases.find(x => x.id === b.dataset.id); if (p) purchaseForm(p.templeId, p); }
+    else if (a === 'show-map' && t) { S.focus = t.id; S.mapKind = 'all'; $$('#map-kind button').forEach(x => x.classList.toggle('on', x.dataset.kind === 'all')); location.hash = '#/map'; }
+    else if (a === 'view') viewer(b.dataset.ids.split(','), +b.dataset.n);
+    else if (a === 'rate' && t) {
+      const v = +b.dataset.value;
+      t.rating = t.rating === v ? 0 : v;
+      t.updatedAt = Date.now();
+      await db.put('temples', t);
+      renderDetail();
+    }
+    else if (a === 'filter-pref') { resetFilters(); S.f.pref = b.dataset.pref; location.hash = '#/list'; }
+    else if (a === 'export') exportData();
+    else if (a === 'wipe') {
+      const ok = await ask('Tout effacer ?', 'Tous les temples, achats et photos seront supprimés de ce téléphone. Pense à exporter une sauvegarde avant.',
+        [{ label: 'Tout effacer définitivement', value: true, cls: 'danger' }]);
+      if (!ok) return;
+      await db.clearAll(); urlCache.clear(); await load(); fitted = false;
+      toast('Collection effacée'); render();
+    }
+  });
+
+  document.addEventListener('change', e => {
+    if (e.target.id === 'import-file' && e.target.files[0]) { importData(e.target.files[0]); e.target.value = ''; }
+  });
+
+  // On retient qu'on a navigué dans l'app, pour que « Retour » revienne à l'écran précédent.
+  window.addEventListener('hashchange', () => sessionStorage.setItem('nav', '1'));
+}
+
+/* ---------- Démarrage ---------- */
+async function start() {
+  bind();
+  await load();
+  if (!window.L && document.readyState !== 'complete') await new Promise(res => { window.addEventListener('load', res, { once: true }); setTimeout(res, 5000); });
+  route();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+start();
