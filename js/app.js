@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { PREFECTURES, matchPrefecture, ITEMS, KINDS, TOAT_MAX } from './data.js';
-import { JAPAN_VIEWBOX, INSET, PREF_PATHS } from './japan-map.js';
+import { JAPAN_VIEWBOX, INSET, PREF_PATHS, PREF_BOUNDS } from './japan-map.js';
 
 /* ---------- État ---------- */
 const S = {
@@ -12,6 +12,8 @@ const S = {
   f: { q: '', pref: '', city: '', kind: '', item: '', year: '', rating: '', toat: false },
   mapKind: 'all',
   focus: null,
+  focusPref: null,
+  listMode: 'temples',
 };
 
 /* ---------- Petits outils ---------- */
@@ -441,7 +443,11 @@ function renderMap() {
     empty.innerHTML = `<a href="#/list" class="chip">${noPos} temple${noPos > 1 ? 's' : ''} sans position</a>`;
   } else empty.hidden = true;
 
-  if (S.focus) {
+  if (S.focusPref) {
+    const bnd = PREF_BOUNDS[prefIndex(S.focusPref) + 1];
+    S.focusPref = null; fitted = true;
+    if (bnd) map.fitBounds(bnd, { padding: [20, 20] });
+  } else if (S.focus) {
     const t = S.temples.find(x => x.id === S.focus);
     S.focus = null;
     if (t && hasLL(t)) { map.setView([t.lat, t.lng], 15); showPeek(t.id); }
@@ -561,8 +567,54 @@ function activeFilterCount() {
   return ['pref', 'city', 'kind', 'item', 'year', 'rating', 'toat'].filter(k => S.f[k]).length;
 }
 
+const MODE_LABEL = { ecrit: ['goshuin écrit', 'goshuins écrits'], imprime: ['goshuin imprimé', 'goshuins imprimés'], goshuincho: ['carnet', 'carnets'] };
+
+function renderPurchaseResults(temples) {
+  const byId = Object.fromEntries(temples.map(t => [t.id, t]));
+  const q = norm(S.f.q).trim();
+  let ps = S.purchases.filter(p => p.item === S.listMode && byId[p.templeId]
+    && (!S.f.year || (p.date || '').startsWith(S.f.year)));
+  const key = p => p.date || '';
+  const cmp = {
+    recent: (a, b) => key(b).localeCompare(key(a)),
+    old: (a, b) => (key(a) || '9999').localeCompare(key(b) || '9999'),
+    rating: (a, b) => (byId[b.templeId].toat - byId[a.templeId].toat) || ((byId[b.templeId].rating || 0) - (byId[a.templeId].rating || 0)),
+    spent: (a, b) => (Number(b.price) || 0) - (Number(a.price) || 0),
+    cheap: (a, b) => (Number(a.price) || 0) - (Number(b.price) || 0),
+    name: (a, b) => byId[a.templeId].name.localeCompare(byId[b.templeId].name, 'fr'),
+    pref: (a, b) => prefIndex(byId[a.templeId].prefecture) - prefIndex(byId[b.templeId].prefecture),
+  }[S.sort];
+  if (cmp) ps.sort((a, b) => cmp(a, b) || key(b).localeCompare(key(a)));
+  const total = ps.reduce((s, p) => s + (Number(p.price) || 0), 0);
+  const [one, many] = MODE_LABEL[S.listMode];
+  $('#list-summary').textContent = `${ps.length} ${ps.length > 1 ? many : one}${total ? ' · ' + yen(total) : ''}`;
+  const el = $('#results');
+  el.className = 'shots';
+  if (!ps.length) {
+    el.className = 'cards';
+    el.innerHTML = `<div class="empty"><p>Aucun ${one} ${q || activeFilterCount() ? 'ne correspond' : 'pour l\'instant'}.</p>${q || activeFilterCount() ? '<button class="btn" data-action="reset">Effacer la recherche et les filtres</button>' : ''}</div>`;
+    return;
+  }
+  el.innerHTML = ps.map(p => {
+    const t = byId[p.templeId];
+    const ph = (p.photoIds || [])[0];
+    return `<a class="shot" href="#/temple/${t.id}">
+      ${ph ? `<div class="shot-img"><img data-photo="${ph}" alt="" loading="lazy"></div>` : `<div class="shot-img shot-empty k-${t.kind}">${ITEMS[p.item]?.icon || ''}</div>`}
+      <div class="shot-info"><b>${esc(t.name)}</b>${p.note ? `<small>${esc(p.note)}</small>` : ''}
+        <span class="muted small">${p.date ? fmtShort(p.date) : 'Date inconnue'}${p.price !== '' && p.price != null ? ` · ${yen(p.price)}` : ''}</span></div>
+    </a>`;
+  }).join('');
+  hydratePhotos(el);
+}
+
 function renderResults() {
+  $$('#list-mode button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.listMode));
   const list = filteredTemples();
+  if (S.listMode !== 'temples' && S.temples.length) {
+    const n0 = activeFilterCount(); const fc0 = $('#filter-count'); fc0.hidden = !n0; fc0.textContent = n0;
+    return renderPurchaseResults(list);
+  }
+  $('#results').className = 'cards';
   const n = activeFilterCount();
   const fc = $('#filter-count');
   fc.hidden = !n; fc.textContent = n;
@@ -1139,6 +1191,12 @@ function bind() {
 
   $('#q').addEventListener('input', e => { S.f.q = e.target.value; renderResults(); });
   $('#sort').addEventListener('change', e => { S.sort = e.target.value; localStorage.setItem('sort', S.sort); renderResults(); });
+  $('#list-mode').addEventListener('click', e => {
+    const b = e.target.closest('[data-mode]');
+    if (!b) return;
+    S.listMode = b.dataset.mode;
+    renderResults();
+  });
   $('#filter-toggle').addEventListener('click', e => {
     const f = $('#filters');
     f.hidden = !f.hidden;
@@ -1209,7 +1267,14 @@ function bind() {
     path.classList.add('hover');
   };
   document.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') prefTip(e); });
-  document.addEventListener('pointerdown', prefTip);
+  document.addEventListener('click', e => {
+    const path = e.target.closest?.('.pref-map path.pref');
+    if (!path) return;
+    S.focusPref = path.dataset.pref;
+    S.mapKind = 'all';
+    $$('#map-kind button').forEach(x => x.classList.toggle('on', x.dataset.kind === 'all'));
+    location.hash = '#/map';
+  });
   document.addEventListener('mouseout', e => {
     if (e.target.closest?.('.pref-map svg') && !e.relatedTarget?.closest?.('.pref-map svg')) {
       const tip = $('.pref-tip'); if (tip) tip.hidden = true;

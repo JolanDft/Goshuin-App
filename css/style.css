@@ -173,6 +173,18 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 .sort { display: flex; align-items: center; gap: 6px; color: var(--ink-2); white-space: nowrap; }
 .sort select { min-height: 34px; padding: 4px 28px 4px 10px; font-size: .85rem; width: auto; }
 
+.list-mode { margin-top: 10px; }
+.list-mode button { font-size: .88rem; }
+.list-mode button.on { color: var(--shu); }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; padding-top: 6px; }
+.shot { display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; text-decoration: none; color: var(--ink); }
+.shot-img { aspect-ratio: 3 / 4; background: var(--line); }
+.shot-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shot-empty { display: grid; place-items: center; font-family: var(--serif); font-size: 2.4rem; color: #fff; background: var(--sumi); }
+.shot-empty.k-jinja { background: var(--shu); }
+.shot-info { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.shot-info b { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shot-info small { font-size: .75rem; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cards { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
 .card { display: flex; gap: 12px; padding: 10px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); text-decoration: none; color: var(--ink); }
 .card:active { background: #fbf6ec; }
