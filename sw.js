@@ -1,5 +1,5 @@
 // Service worker : l'app fonctionne hors connexion après la première ouverture.
-const VERSION = 'goshuin-v7';
+const VERSION = 'goshuin-v8';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/data.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -30,7 +30,9 @@ self.addEventListener('activate', e => {
   })());
 });
 
+let puts = 0;
 async function trimTiles() {
+  if (++puts % 200) return;          // on ne fait le ménage que de temps en temps
   const c = await caches.open(TILES);
   const keys = await c.keys();
   for (let i = 0; i < keys.length - MAX_TILES; i++) await c.delete(keys[i]);
@@ -46,7 +48,7 @@ self.addEventListener('fetch', e => {
       const c = await caches.open(TILES);
       try {
         const r = await fetch(e.request);
-        if (r.ok || r.type === 'opaque') { c.put(e.request, r.clone()); trimTiles(); }
+        if (r.ok || r.type === 'opaque') e.waitUntil(c.put(e.request, r.clone()).then(trimTiles).catch(() => {}));
         return r;
       } catch {
         return (await c.match(e.request)) || Response.error();
