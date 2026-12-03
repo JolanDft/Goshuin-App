@@ -248,7 +248,7 @@ function createMap(el, opts = {}) {
     icon: L.divIcon({ className: 'pref-label', html: `<span>${name}</span>`, iconSize: [0, 0] }),
     interactive: false, keyboard: false, zIndexOffset: -1000,
   })));
-  const sync = () => { const z = m.getZoom(); if (z >= 6 && z <= 9) prefs.addTo(m); else prefs.remove(); };
+  const sync = () => { const z = m.getZoom(); if (z >= 7 && z <= 10) prefs.addTo(m); else prefs.remove(); };
   m.on('zoomend', sync);
   m.whenReady(sync);
   return m;
