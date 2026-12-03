@@ -1,5 +1,5 @@
 import * as db from './db.js';
-import { PREFECTURES, PREF_CENTERS, matchPrefecture, ITEMS, KINDS, TOAT_MAX } from './data.js';
+import { PREFECTURES, matchPrefecture, ITEMS, KINDS, TOAT_MAX } from './data.js';
 
 /* ---------- État ---------- */
 const S = {
@@ -232,25 +232,84 @@ async function reversePlace(lat, lng) {
 
 /* ---------- Carte ---------- */
 let map = null, markers = null, fitted = false;
-// Fond de carte OpenStreetMap France : noms de lieux en français / alphabet latin
-const TILE_URL = 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png';
-const TILE_ATTR = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · OSM France';
+// Fond de carte : OpenFreeMap (vectoriel), allégé, noms en français, avec relief
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+const DEM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+const FALLBACK_TILES = 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png';
+const ATTR = '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 const JAPAN = [[30.8, 129.4], [45.6, 145.9]];
 const JAPAN_LIMITS = [[23.5, 121.5], [46.5, 150.5]];
 
-// Carte limitée au Japon, avec le nom des préfectures en français
-function createMap(el, opts = {}) {
-  const m = L.map(el, {
-    minZoom: 5, maxBounds: JAPAN_LIMITS, maxBoundsViscosity: 1, worldCopyJump: false, ...opts,
+function softenStyle(st) {
+  const drop = /building-3d|highway-shield|road_shield|one_way|hatching|highway-name-path|poi_r20|poi_r7/;
+  const roadWhite = /trunk_primary|secondary_tertiary|minor|street|service|link/;
+  st.layers = st.layers.filter(l => !drop.test(l.id)).map(l => {
+    const id = l.id;
+    let mz = l.minzoom || 0;
+    if (/service_track|path_pedestrian|street|_link|minor/.test(id)) mz = Math.max(mz, 13);
+    else if (/secondary_tertiary/.test(id)) mz = Math.max(mz, 11);
+    else if (/trunk_primary/.test(id)) mz = Math.max(mz, 7);
+    else if (/rail/.test(id)) mz = Math.max(mz, 11);
+    if (/^tunnel_/.test(id)) mz = Math.max(mz, 12);
+    if (/^landuse_(?!residential)/.test(id) || /aeroway/.test(id)) mz = Math.max(mz, 12);
+    if (id === 'landuse_residential') mz = Math.max(mz, 10);
+    if (id === 'label_village') mz = 11;
+    if (id === 'label_other') mz = 15;
+    if (id === 'label_town') mz = 8;
+    if (id === 'poi_transit') mz = 15;
+    if (mz) l.minzoom = mz;
+    const p = l.paint = l.paint || {};
+    if (id === 'background') p['background-color'] = '#f3f0e8';
+    if (id === 'water') p['fill-color'] = '#b9d7e8';
+    if (/^waterway/.test(id) && l.type === 'line') p['line-color'] = '#b9d7e8';
+    if (id === 'landcover_wood') { p['fill-color'] = '#d9e6cc'; p['fill-opacity'] = 0.7; }
+    if (id === 'landcover_grass' || id === 'park') { p['fill-color'] = '#e1ebd5'; p['fill-opacity'] = 0.7; }
+    if (id === 'landuse_residential') { p['fill-color'] = '#ebe6dc'; p['fill-opacity'] = 0.6; }
+    if (l.type === 'line' && /motorway/.test(id)) p['line-color'] = /casing/.test(id) ? '#e6c486' : '#f7d79b';
+    else if (l.type === 'line' && roadWhite.test(id)) p['line-color'] = /casing/.test(id) ? '#e3ddd2' : '#ffffff';
+    if (l.layout && l.layout['text-field']) {
+      l.layout['text-field'] = ['coalesce', ['get', 'name:fr'], ['get', 'name:latin'], ['get', 'name']];
+      if (/label_|water_name/.test(id) && !/country/.test(id)) { p['text-halo-color'] = 'rgba(255,255,255,0.9)'; p['text-halo-width'] = 1.4; }
+      if (/label_(city|town|village|other)/.test(id)) p['text-color'] = '#4d453d';
+    }
+    return l;
   });
-  L.tileLayer(TILE_URL, { subdomains: 'abc', maxZoom: 19, minZoom: 5, attribution: TILE_ATTR, bounds: JAPAN_LIMITS }).addTo(m);
-  const prefs = L.layerGroup(Object.entries(PREF_CENTERS).map(([name, ll]) => L.marker(ll, {
-    icon: L.divIcon({ className: 'pref-label', html: `<span>${name}</span>`, iconSize: [0, 0] }),
-    interactive: false, keyboard: false, zIndexOffset: -1000,
-  })));
-  const sync = () => { const z = m.getZoom(); if (z >= 7 && z <= 10) prefs.addTo(m); else prefs.remove(); };
-  m.on('zoomend', sync);
-  m.whenReady(sync);
+  st.sources.dem = { type: 'raster-dem', tiles: [DEM_URL], encoding: 'terrarium', tileSize: 256, maxzoom: 12 };
+  const i = st.layers.findIndex(l => l.id === 'water');
+  st.layers.splice(i, 0, {
+    id: 'relief', type: 'hillshade', source: 'dem',
+    paint: {
+      'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 5, 0.4, 11, 0.35, 15, 0.12],
+      'hillshade-shadow-color': '#6f655a', 'hillshade-highlight-color': '#ffffff',
+      'hillshade-accent-color': '#8c8174', 'hillshade-illumination-direction': 315,
+    },
+  });
+  return st;
+}
+
+let stylePromise = null;
+function getStyle() {
+  if (!stylePromise) {
+    stylePromise = fetch(STYLE_URL).then(r => { if (!r.ok) throw 0; return r.json(); }).then(softenStyle)
+      .catch(() => { stylePromise = null; return null; });
+  }
+  return stylePromise;
+}
+
+// Carte limitée au Japon
+function createMap(el, opts = {}) {
+  const m = L.map(el, { minZoom: 5, maxZoom: 18, maxBounds: JAPAN_LIMITS, maxBoundsViscosity: 1, ...opts });
+  m.attributionControl.setPrefix(false);
+  const fallback = () => L.tileLayer(FALLBACK_TILES, {
+    subdomains: 'abc', maxZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · OSM France',
+  }).addTo(m);
+  if (L.maplibreGL && window.maplibregl?.supported?.() !== false) {
+    getStyle().then(style => {
+      if (!m._container?.isConnected) return;
+      if (style) L.maplibreGL({ style: structuredClone(style), attribution: ATTR }).addTo(m);
+      else fallback();
+    });
+  } else fallback();
   return m;
 }
 
@@ -539,7 +598,7 @@ async function renderCollection() {
     </div>
 
     <h2 class="section-title">Préfectures visitées <small>${prefs.size} / 47</small></h2>
-    <div class="pref-grid">${PREFECTURES.map(p => `<button class="pref${prefs.has(p.fr) ? ' on' : ''}" ${prefs.has(p.fr) ? `data-action="filter-pref" data-pref="${esc(p.fr)}"` : 'disabled'} title="${p.fr}">${p.ja.replace(/[都府県]$/, '')}</button>`).join('')}</div>
+    <div class="pref-grid">${[...PREFECTURES].sort((a, b) => norm(a.fr).localeCompare(norm(b.fr))).map(p => `<button class="pref${prefs.has(p.fr) ? ' on' : ''}" ${prefs.has(p.fr) ? `data-action="filter-pref" data-pref="${esc(p.fr)}"` : 'disabled'} title="${p.ja}">${p.fr}</button>`).join('')}</div>
 
     <h2 class="section-title">Temples of all time <small>${toats.length} / ${TOAT_MAX}</small></h2>
     <div class="toat-slots">${Array.from({ length: TOAT_MAX }, (_, n) => toats[n]
@@ -565,7 +624,7 @@ async function renderCollection() {
     </div>
 
     <button class="btn danger-ghost wide" data-action="wipe">Effacer toute ma collection</button>
-    <p class="muted small center">Carte © OpenStreetMap · OSM France · Goshuin v2</p>
+    <p class="muted small center">Carte © OpenFreeMap · OpenMapTiles · OpenStreetMap · Goshuin v4</p>
     <div class="spacer"></div>`;
 }
 

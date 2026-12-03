@@ -152,12 +152,6 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 @keyframes up { from { transform: translateY(16px); opacity: 0; } }
 
 .leaflet-container { font-family: var(--sans); }
-.pref-label { pointer-events: none; }
-.pref-label span {
-  display: block; transform: translate(-50%, -50%); white-space: nowrap;
-  font-family: var(--serif); font-weight: 700; font-size: 13px; letter-spacing: .04em; color: var(--shu-dark);
-  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff;
-}
 .leaflet-control-attribution { font-size: 10px; }
 
 /* ---------- Liste ---------- */
@@ -229,8 +223,8 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 /* ---------- Collection ---------- */
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .stats b { font-size: 1.4rem; font-family: var(--serif); }
-.pref-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 5px; }
-.pref { border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 6px 2px; font-family: var(--serif); font-size: .8rem; color: #b8ad9e; }
+.pref-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 5px; }
+.pref { border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 7px 4px; font-size: .8rem; color: #b8ad9e; }
 .pref.on { background: var(--shu); border-color: var(--shu); color: #fff; cursor: pointer; }
 .toat-slots { display: flex; flex-direction: column; gap: 6px; }
 .toat-slot { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--line); text-decoration: none; color: var(--ink); }

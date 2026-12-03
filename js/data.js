@@ -42,16 +42,3 @@ export const KINDS = {
 
 export const TOAT_MAX = 5;
 
-// Position approximative du centre de chaque préfecture (pour écrire son nom sur la carte)
-export const PREF_CENTERS = {
-  'Hokkaidō': [43.3, 142.8], 'Aomori': [40.7, 140.9], 'Iwate': [39.6, 141.3], 'Miyagi': [38.45, 140.9], 'Akita': [39.7, 140.3],
-  'Yamagata': [38.45, 140.1], 'Fukushima': [37.4, 140.2], 'Ibaraki': [36.3, 140.3], 'Tochigi': [36.7, 139.8], 'Gunma': [36.5, 139.0],
-  'Saitama': [36.0, 139.35], 'Chiba': [35.5, 140.2], 'Tōkyō': [35.7, 139.4], 'Kanagawa': [35.4, 139.3], 'Niigata': [37.5, 138.9],
-  'Toyama': [36.6, 137.2], 'Ishikawa': [36.8, 136.75], 'Fukui': [35.85, 136.2], 'Yamanashi': [35.6, 138.6], 'Nagano': [36.1, 138.0],
-  'Gifu': [35.8, 137.0], 'Shizuoka': [35.0, 138.3], 'Aichi': [35.0, 137.2], 'Mie': [34.5, 136.4], 'Shiga': [35.2, 136.1],
-  'Kyōto': [35.25, 135.4], 'Ōsaka': [34.6, 135.5], 'Hyōgo': [35.0, 134.8], 'Nara': [34.3, 135.9], 'Wakayama': [33.9, 135.4],
-  'Tottori': [35.4, 133.8], 'Shimane': [35.05, 132.6], 'Okayama': [34.9, 133.8], 'Hiroshima': [34.6, 132.75], 'Yamaguchi': [34.2, 131.5],
-  'Tokushima': [33.9, 134.3], 'Kagawa': [34.25, 134.0], 'Ehime': [33.6, 132.8], 'Kōchi': [33.4, 133.3], 'Fukuoka': [33.6, 130.65],
-  'Saga': [33.3, 130.1], 'Nagasaki': [32.95, 129.9], 'Kumamoto': [32.6, 130.8], 'Ōita': [33.2, 131.4], 'Miyazaki': [32.2, 131.3],
-  'Kagoshima': [31.6, 130.6], 'Okinawa': [26.5, 127.9],
-};
