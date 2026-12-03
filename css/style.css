@@ -125,7 +125,8 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 /* ---------- Carte ---------- */
 .map-top { position: absolute; z-index: 500; top: calc(10px + var(--safe-t)); left: 10px; right: 10px; display: flex; justify-content: center; pointer-events: none; }
 .seg-float { pointer-events: auto; background: rgba(255, 253, 248, .92); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 2px 10px rgba(0, 0, 0, .12); overflow-x: auto; max-width: 100%; }
-.seg-float button { padding: 0 12px; flex: none; }
+.seg-float button { padding: 0 10px; flex: none; font-size: .86rem; }
+.seg-float::-webkit-scrollbar { display: none; }
 .seg-float button.on { background: var(--shu); color: #fff; }
 .map-fit { position: absolute; z-index: 500; right: 12px; top: calc(66px + var(--safe-t)); box-shadow: 0 2px 8px rgba(0, 0, 0, .15); }
 .map-fit svg { width: 20px; height: 20px; }

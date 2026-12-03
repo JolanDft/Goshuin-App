@@ -326,8 +326,9 @@ function pinIcon(t) {
 }
 
 function mapTemples() {
+  const k = S.mapKind;
   return S.temples.filter(t => hasLL(t) && (
-    S.mapKind === 'all' || (S.mapKind === 'toat' ? t.toat : t.kind === S.mapKind)));
+    k === 'all' || (k === 'toat' ? t.toat : S.purchases.some(p => p.templeId === t.id && p.item === k))));
 }
 
 function fitAll(animate = true) {
