@@ -103,6 +103,18 @@ async function compress(file, max = 1600, quality = 0.82) {
   return new Promise(res => c.toBlob(b => res(b || file), 'image/jpeg', quality));
 }
 
+// Fait pivoter une photo de 90° dans le sens des aiguilles d'une montre
+async function rotateBlob(blob) {
+  const src = await createImageBitmap(blob);
+  const c = document.createElement('canvas');
+  c.width = src.height; c.height = src.width;
+  const g = c.getContext('2d');
+  g.translate(c.width, 0); g.rotate(Math.PI / 2);
+  g.drawImage(src, 0, 0);
+  return new Promise(res => c.toBlob(b => res(b || blob), 'image/jpeg', 0.88));
+}
+async function blobOf(id) { return (await db.get('photos', id))?.blob; }
+
 function viewer(ids, start = 0) {
   let i = start;
   const el = document.createElement('div');
@@ -265,6 +277,30 @@ async function findTemplePhoto({ wikidata, commons }) {
       url: info.descriptionurl,
     },
   };
+}
+
+// Pour les temples importés avec un identifiant Wikidata mais sans photo
+let filling = false;
+async function autoFillPhotos() {
+  if (filling || !navigator.onLine) return;
+  filling = true;
+  try {
+    for (const t of S.temples.filter(x => !x.photoId && x.wikidata && !x.photoTried)) {
+      let found = null;
+      try { found = await findTemplePhoto({ wikidata: t.wikidata }); } catch { continue; }
+      const cur = await db.get('temples', t.id);
+      if (!cur || cur.photoId) continue;
+      cur.photoTried = true;
+      if (found) {
+        cur.photoId = db.uid();
+        cur.photoCredit = found.credit;
+        await db.put('photos', { id: cur.photoId, blob: found.blob, createdAt: Date.now() });
+      }
+      await db.put('temples', cur);
+      await load();
+      if (!sheets.length) render();
+    }
+  } finally { filling = false; }
 }
 
 /* ---------- Carte ---------- */
@@ -737,7 +773,7 @@ function templeForm(existing) {
     if (photo.searching) box.innerHTML = '<div class="tp-empty"><span class="muted">Recherche d\'une photo de ce lieu…</span></div>';
     else if (src) box.innerHTML = `<div class="tp-img"><img ${src} alt=""></div>
       ${photo.credit ? `<div class="credit">Photo : ${esc(photo.credit.author || 'auteur inconnu')}${photo.credit.license ? ` · ${esc(photo.credit.license)}` : ''} · Wikimedia Commons${photo.auto ? ' · <b>trouvée automatiquement</b>' : ''}</div>` : ''}
-      <div class="tp-actions"><label class="btn small">Changer${file}</label><button type="button" class="btn ghost small" data-photo-remove>Retirer la photo</button></div>`;
+      <div class="tp-actions"><label class="btn small">Changer${file}</label><button type="button" class="btn small" data-photo-rotate>↻ Pivoter</button><button type="button" class="btn ghost small" data-photo-remove>Retirer la photo</button></div>`;
     else box.innerHTML = `<label class="tp-empty add">＋ Ajouter une photo${file}</label>
       ${photo.notFound ? '<p class="muted small">Pas de photo trouvée automatiquement pour ce lieu. Tu peux en ajouter une toi-même.</p>' : ''}`;
     hydratePhotos(box);
@@ -816,6 +852,13 @@ function templeForm(existing) {
     if (b.dataset.kind) { t.kind = b.dataset.kind; paintKind(); }
     else if (b.dataset.action === 'form-rate') { const v = +b.dataset.value; t.rating = t.rating === v ? 0 : v; paintRating(); }
     else if (b.hasAttribute('data-search')) doSearch();
+    else if (b.hasAttribute('data-photo-rotate')) {
+      const src = photo.mode === 'new' ? photo.blob : await blobOf(t.photoId);
+      if (!src) return;
+      const blob = await rotateBlob(src);
+      Object.assign(photo, { mode: 'new', blob, url: URL.createObjectURL(blob) });
+      paintPhoto();
+    }
     else if (b.hasAttribute('data-photo-remove')) { photoToken++; Object.assign(photo, { mode: 'none', blob: null, url: '', credit: null, auto: false, notFound: false }); paintPhoto(); }
     else if (b.hasAttribute('data-pick')) {
       const ll = await pickOnMap(hasLL(t) ? [t.lat, t.lng] : null, t.kind);
@@ -914,7 +957,7 @@ function purchaseForm(templeId, existing, presetDate) {
   };
   const paintPhotos = () => {
     const g = $('.photo-grid', sh);
-    g.innerHTML = photos.map((ph, n) => `<div class="thumb">${ph.url ? `<img src="${ph.url}" alt="">` : `<img data-photo="${ph.id}" alt="">`}<button type="button" class="rm" data-rm="${n}" aria-label="Retirer">✕</button></div>`).join('') +
+    g.innerHTML = photos.map((ph, n) => `<div class="thumb">${ph.url ? `<img src="${ph.url}" alt="">` : `<img data-photo="${ph.id}" alt="">`}<button type="button" class="rm" data-rm="${n}" aria-label="Retirer">✕</button><button type="button" class="rot" data-rot="${n}" aria-label="Pivoter">↻</button></div>`).join('') +
       `<label class="thumb add-photo"><input type="file" accept="image/*" multiple hidden><span>＋<small>Photo</small></span></label>`;
     hydratePhotos(g);
     $('input[type=file]', g).addEventListener('change', async e => {
@@ -936,6 +979,15 @@ function purchaseForm(templeId, existing, presetDate) {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.item) { p.item = b.dataset.item; paintItem(); }
+    else if (b.dataset.rot != null) {
+      const n = +b.dataset.rot, ph = photos[n];
+      const src = ph.blob || await blobOf(ph.id);
+      if (!src) return;
+      const blob = await rotateBlob(src);
+      if (ph.existing) removed.push(ph.id);
+      photos[n] = { id: db.uid(), blob, url: URL.createObjectURL(blob) };
+      paintPhotos();
+    }
     else if (b.dataset.rm != null) {
       const [ph] = photos.splice(+b.dataset.rm, 1);
       if (ph.existing) removed.push(ph.id);
@@ -1022,6 +1074,7 @@ async function importData(file) {
   await db.bulkPut({ temples: data.temples, purchases: data.purchases || [], photos });
   await load();
   fitted = false;
+  setTimeout(autoFillPhotos, 500);
   const n = S.temples.filter(t => t.toat).length;
   toast(n > TOAT_MAX ? `Import terminé. Attention : ${n} TOAT, le maximum est ${TOAT_MAX}.` : 'Import terminé');
   render();
@@ -1148,6 +1201,7 @@ async function start() {
   await load();
   if (!window.L && document.readyState !== 'complete') await new Promise(res => { window.addEventListener('load', res, { once: true }); setTimeout(res, 5000); });
   route();
+  setTimeout(autoFillPhotos, 1500);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
