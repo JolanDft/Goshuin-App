@@ -216,7 +216,7 @@ function parsePlace(r) {
     // Lien vers la fiche Wikidata / Commons de CE lieu précis (sert à trouver sa photo)
     wikidata: /^Q\d+$/.test(r.extratags?.wikidata || '') ? r.extratags.wikidata : '',
     commons: /^File:/i.test(r.extratags?.wikimedia_commons || '') ? r.extratags.wikimedia_commons : '',
-    isWorship: r.type === 'place_of_worship' || r.category === 'amenity' && r.type === 'place_of_worship',
+    isWorship: ['place_of_worship', 'religious', 'shrine', 'temple'].includes(r.type) || !!r.extratags?.religion,
   };
 }
 
