@@ -298,7 +298,7 @@ function getStyle() {
 
 // Carte limitée au Japon
 function createMap(el, opts = {}) {
-  const m = L.map(el, { minZoom: 5, maxZoom: 18, maxBounds: JAPAN_LIMITS, maxBoundsViscosity: 1, ...opts });
+  const m = L.map(el, { minZoom: 4, maxZoom: 18, maxBounds: JAPAN_LIMITS, maxBoundsViscosity: 1, ...opts });
   m.attributionControl.setPrefix(false);
   const fallback = () => L.tileLayer(FALLBACK_TILES, {
     subdomains: 'abc', maxZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · OSM France',
@@ -306,8 +306,12 @@ function createMap(el, opts = {}) {
   if (L.maplibreGL && window.maplibregl?.supported?.() !== false) {
     getStyle().then(style => {
       if (!m._container?.isConnected) return;
-      if (style) L.maplibreGL({ style: structuredClone(style), attribution: ATTR }).addTo(m);
-      else fallback();
+      if (!style) return fallback();
+      const gl = L.maplibreGL({ style: structuredClone(style), attribution: ATTR }).addTo(m);
+      // Force le premier affichage (sinon la carte reste vide jusqu'au premier déplacement)
+      const refresh = () => { m.invalidateSize(); gl._update?.(); gl.getMaplibreMap?.()?.resize(); };
+      gl.getMaplibreMap?.()?.once('load', refresh);
+      setTimeout(refresh, 400);
     });
   } else fallback();
   return m;
