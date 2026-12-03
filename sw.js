@@ -1,5 +1,5 @@
 // Service worker : l'app fonctionne hors connexion après la première ouverture.
-const VERSION = 'goshuin-v2';
+const VERSION = 'goshuin-v3';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/data.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -55,17 +55,32 @@ self.addEventListener('fetch', e => {
   // Recherche de lieux : toujours en ligne
   if (url.hostname.includes('nominatim')) return;
 
-  // App + Leaflet : cache d'abord, mise à jour en arrière-plan
-  if (url.origin === location.origin || url.hostname === 'unpkg.com') {
+  // App : réseau d'abord (pour avoir toujours la dernière version), cache si hors connexion
+  if (url.origin === location.origin) {
     e.respondWith((async () => {
       const c = await caches.open(VERSION);
-      const cached = await c.match(e.request, { ignoreSearch: true });
-      const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => null);
-      if (cached) { e.waitUntil(net); return cached; }
-      const r = await net;
-      if (r) return r;
-      if (e.request.mode === 'navigate') return (await c.match('index.html')) || Response.error();
-      return Response.error();
+      try {
+        const r = await fetch(e.request, { cache: 'no-cache' });
+        if (r.ok) c.put(e.request, r.clone());
+        return r;
+      } catch {
+        return (await c.match(e.request, { ignoreSearch: true }))
+          || (e.request.mode === 'navigate' ? await c.match('index.html') : null)
+          || Response.error();
+      }
+    })());
+    return;
+  }
+
+  // Leaflet : cache d'abord (version fixe)
+  if (url.hostname === 'unpkg.com') {
+    e.respondWith((async () => {
+      const c = await caches.open(VERSION);
+      const cached = await c.match(e.request);
+      if (cached) return cached;
+      const r = await fetch(e.request);
+      if (r.ok) c.put(e.request, r.clone());
+      return r;
     })());
   }
 });
