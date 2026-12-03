@@ -1,5 +1,5 @@
 import * as db from './db.js';
-import { PREFECTURES, matchPrefecture, ITEMS, KINDS, TOAT_MAX } from './data.js';
+import { PREFECTURES, PREF_CENTERS, matchPrefecture, ITEMS, KINDS, TOAT_MAX } from './data.js';
 
 /* ---------- État ---------- */
 const S = {
@@ -232,9 +232,27 @@ async function reversePlace(lat, lng) {
 
 /* ---------- Carte ---------- */
 let map = null, markers = null, fitted = false;
-const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const TILE_ATTR = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+// Fond de carte OpenStreetMap France : noms de lieux en français / alphabet latin
+const TILE_URL = 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png';
+const TILE_ATTR = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · OSM France';
 const JAPAN = [[30.8, 129.4], [45.6, 145.9]];
+const JAPAN_LIMITS = [[23.5, 121.5], [46.5, 150.5]];
+
+// Carte limitée au Japon, avec le nom des préfectures en français
+function createMap(el, opts = {}) {
+  const m = L.map(el, {
+    minZoom: 5, maxBounds: JAPAN_LIMITS, maxBoundsViscosity: 1, worldCopyJump: false, ...opts,
+  });
+  L.tileLayer(TILE_URL, { subdomains: 'abc', maxZoom: 19, minZoom: 5, attribution: TILE_ATTR, bounds: JAPAN_LIMITS }).addTo(m);
+  const prefs = L.layerGroup(Object.entries(PREF_CENTERS).map(([name, ll]) => L.marker(ll, {
+    icon: L.divIcon({ className: 'pref-label', html: `<span>${name}</span>`, iconSize: [0, 0] }),
+    interactive: false, keyboard: false, zIndexOffset: -1000,
+  })));
+  const sync = () => { const z = m.getZoom(); if (z >= 6 && z <= 9) prefs.addTo(m); else prefs.remove(); };
+  m.on('zoomend', sync);
+  m.whenReady(sync);
+  return m;
+}
 
 function pinIcon(t) {
   return L.divIcon({
@@ -264,8 +282,7 @@ function renderMap() {
     return;
   }
   if (!map) {
-    map = L.map('map', { zoomControl: false, worldCopyJump: true });
-    L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_ATTR }).addTo(map);
+    map = createMap('map', { zoomControl: false });
     markers = L.layerGroup().addTo(map);
     map.fitBounds(JAPAN);
     map.on('click', hidePeek);
@@ -326,8 +343,7 @@ function pickOnMap(start, kind) {
       sh.parentElement._onClose = () => res(null);
       return;
     }
-    const m = L.map($('.picker-map', sh), { zoomControl: true });
-    L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_ATTR }).addTo(m);
+    const m = createMap($('.picker-map', sh), { zoomControl: true });
     const others = S.temples.filter(hasLL);
     if (start) m.setView(start, 16);
     else if (map && S.temples.length) m.setView(map.getCenter(), Math.max(map.getZoom(), 6));
@@ -549,7 +565,7 @@ async function renderCollection() {
     </div>
 
     <button class="btn danger-ghost wide" data-action="wipe">Effacer toute ma collection</button>
-    <p class="muted small center">Carte © OpenStreetMap · Goshuin v1</p>
+    <p class="muted small center">Carte © OpenStreetMap · OSM France · Goshuin v2</p>
     <div class="spacer"></div>`;
 }
 

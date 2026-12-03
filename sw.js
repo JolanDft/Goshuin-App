@@ -1,5 +1,5 @@
 // Service worker : l'app fonctionne hors connexion après la première ouverture.
-const VERSION = 'goshuin-v1';
+const VERSION = 'goshuin-v2';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/data.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -38,7 +38,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
 
   // Fonds de carte : réseau d'abord, sinon cache (zones déjà vues)
-  if (url.hostname.endsWith('tile.openstreetmap.org')) {
+  if (url.hostname.endsWith('tile.openstreetmap.fr') || url.hostname.endsWith('tile.openstreetmap.org')) {
     e.respondWith((async () => {
       const c = await caches.open(TILES);
       try {

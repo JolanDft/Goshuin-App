@@ -152,6 +152,12 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 @keyframes up { from { transform: translateY(16px); opacity: 0; } }
 
 .leaflet-container { font-family: var(--sans); }
+.pref-label { pointer-events: none; }
+.pref-label span {
+  display: block; transform: translate(-50%, -50%); white-space: nowrap;
+  font-family: var(--serif); font-weight: 700; font-size: 13px; letter-spacing: .04em; color: var(--shu-dark);
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff;
+}
 .leaflet-control-attribution { font-size: 10px; }
 
 /* ---------- Liste ---------- */
