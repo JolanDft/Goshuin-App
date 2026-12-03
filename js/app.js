@@ -62,6 +62,7 @@ function info(t) {
     firstDate: ps.length ? ps[ps.length - 1].date : '',
     items: [...new Set(ps.map(p => p.item))],
     photoIds: ps.flatMap(p => p.photoIds || []),
+    cover: t.photoId || ps.flatMap(p => p.photoIds || [])[0] || '',
   };
 }
 
@@ -212,22 +213,58 @@ function parsePlace(r) {
     kind: guessKind(r),
     label: r.name || r.display_name.split(',')[0],
     address: r.display_name,
+    // Lien vers la fiche Wikidata / Commons de CE lieu précis (sert à trouver sa photo)
+    wikidata: /^Q\d+$/.test(r.extratags?.wikidata || '') ? r.extratags.wikidata : '',
+    commons: /^File:/i.test(r.extratags?.wikimedia_commons || '') ? r.extratags.wikimedia_commons : '',
+    isWorship: r.type === 'place_of_worship' || r.category === 'amenity' && r.type === 'place_of_worship',
   };
 }
 
 async function searchPlace(q) {
-  const url = `${NOMI}/search?format=jsonv2&addressdetails=1&namedetails=1&limit=8&countrycodes=jp&accept-language=fr&q=${encodeURIComponent(q)}`;
+  const url = `${NOMI}/search?format=jsonv2&addressdetails=1&namedetails=1&extratags=1&limit=8&countrycodes=jp&accept-language=fr&q=${encodeURIComponent(q)}`;
   const r = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!r.ok) throw new Error('search');
   return (await r.json()).map(parsePlace);
 }
 
 async function reversePlace(lat, lng) {
-  const url = `${NOMI}/reverse?format=jsonv2&addressdetails=1&namedetails=1&zoom=16&accept-language=fr&lat=${lat}&lon=${lng}`;
+  const url = `${NOMI}/reverse?format=jsonv2&addressdetails=1&namedetails=1&extratags=1&zoom=18&accept-language=fr&lat=${lat}&lon=${lng}`;
   const r = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!r.ok) throw new Error('reverse');
   const j = await r.json();
   return j && !j.error ? parsePlace(j) : null;
+}
+
+/* ---------- Photo du temple (Wikimedia Commons) ----------
+   On n'utilise que la photo officiellement liée au lieu choisi dans OpenStreetMap
+   (son identifiant Wikidata ou Commons), jamais une recherche par nom :
+   la photo correspond donc forcément au bon temple. */
+const stripHtml = h => { const d = document.createElement('div'); d.innerHTML = h || ''; return d.textContent.trim(); };
+
+async function findTemplePhoto({ wikidata, commons }) {
+  let file = commons ? commons.replace(/^File:/i, '') : '';
+  if (!file && wikidata) {
+    const r = await fetch(`https://www.wikidata.org/w/api.php?action=wbgetclaims&entity=${wikidata}&property=P18&format=json&origin=*`);
+    const j = await r.json();
+    file = j.claims?.P18?.[0]?.mainsnak?.datavalue?.value || '';
+  }
+  if (!file) return null;
+  const r = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&titles=${encodeURIComponent('File:' + file)}&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1400&format=json&origin=*`);
+  const j = await r.json();
+  const info = Object.values(j.query?.pages || {})[0]?.imageinfo?.[0];
+  if (!info?.thumburl) return null;
+  const img = await fetch(info.thumburl);
+  if (!img.ok) return null;
+  const blob = await compress(await img.blob());
+  const md = info.extmetadata || {};
+  return {
+    blob,
+    credit: {
+      author: stripHtml(md.Artist?.value).slice(0, 80),
+      license: stripHtml(md.LicenseShortName?.value),
+      url: info.descriptionurl,
+    },
+  };
 }
 
 /* ---------- Carte ---------- */
@@ -382,7 +419,7 @@ function showPeek(id) {
   el.hidden = false;
   el.innerHTML = `
     <a class="peek-card" href="#/temple/${t.id}">
-      ${i.photoIds[0] ? `<div class="cover"><img data-photo="${i.photoIds[0]}" alt=""></div>` : `<div class="cover cover-empty k-${t.kind}">${kindMark(t.kind)}</div>`}
+      ${i.cover ? `<div class="cover"><img data-photo="${i.cover}" alt=""></div>` : `<div class="cover cover-empty k-${t.kind}">${kindMark(t.kind)}</div>`}
       <div class="peek-main">
         <div class="peek-title"><b>${esc(t.name)}</b>${t.toat ? toatBadge() : ''}</div>
         ${t.nameJp ? `<div class="jp">${esc(t.nameJp)}</div>` : ''}
@@ -508,7 +545,7 @@ function renderResults() {
   }
   el.innerHTML = list.map(t => `
     <a class="card" href="#/temple/${t.id}">
-      ${t.photoIds[0] ? `<div class="cover"><img data-photo="${t.photoIds[0]}" alt="" loading="lazy"></div>` : `<div class="cover cover-empty k-${t.kind}">${kindMark(t.kind)}</div>`}
+      ${t.cover ? `<div class="cover"><img data-photo="${t.cover}" alt="" loading="lazy"></div>` : `<div class="cover cover-empty k-${t.kind}">${kindMark(t.kind)}</div>`}
       <div class="card-main">
         <div class="card-title"><b>${esc(t.name)}</b>${t.toat ? toatBadge() : ''}</div>
         ${t.nameJp ? `<div class="jp">${esc(t.nameJp)}</div>` : ''}
@@ -542,8 +579,10 @@ function renderDetail() {
         <button class="icon-btn" data-action="edit-temple" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button>
       </div>
     </div>
-    ${i.photoIds.length ? `<div class="gallery">${i.photoIds.map((id, n) => `<button class="thumb" data-action="view" data-ids="${i.photoIds.join(',')}" data-n="${n}"><img data-photo="${id}" alt=""></button>`).join('')}</div>`
-      : `<div class="gallery-empty k-${t.kind}"><span>${k.mark}</span></div>`}
+    ${t.photoId
+      ? `<button class="hero" data-action="view" data-ids="${t.photoId}" data-n="0"><img data-photo="${t.photoId}" alt="${esc(t.name)}"></button>
+         ${t.photoCredit ? `<a class="credit" href="${esc(t.photoCredit.url)}" target="_blank" rel="noopener">Photo : ${esc(t.photoCredit.author || 'auteur inconnu')}${t.photoCredit.license ? ` · ${esc(t.photoCredit.license)}` : ''} · Wikimedia Commons</a>` : ''}`
+      : `<label class="hero-empty k-${t.kind}"><span>${k.mark}</span><small>＋ Ajouter une photo du temple</small><input type="file" accept="image/*" hidden data-hero-file></label>`}
     <div class="detail-head">
       <div class="badges"><span class="kind-badge k-${t.kind}">${k.mark} ${k.label} ${k.sub}</span>${t.toat ? toatBadge() : ''}</div>
       <h1>${esc(t.name)}</h1>
@@ -651,6 +690,7 @@ function templeForm(existing) {
         <div class="results-box" hidden></div>
         <div class="loc-row"><span class="loc-status"></span><button type="button" class="btn ghost small" data-pick>Placer sur la carte</button></div>
       </div>
+      <div class="field"><span>Photo du temple</span><div class="temple-photo"></div></div>
       <label class="field"><span>Nom</span><input name="name" placeholder="Kiyomizu-dera" autocomplete="off"><div class="dup"></div></label>
       <label class="field"><span>Nom japonais</span><input name="nameJp" lang="ja" placeholder="清水寺" autocomplete="off"></label>
       <div class="field"><span>Type</span>
@@ -687,7 +727,44 @@ function templeForm(existing) {
       : '<span class="muted">Pas encore de position sur la carte</span>';
     $('[data-pick]', sh).textContent = hasLL(t) ? 'Ajuster sur la carte' : 'Placer sur la carte';
   };
-  paintKind(); paintRating(); paintLoc();
+  // Photo du temple : 'keep' (actuelle), 'new' (trouvée ou choisie), 'none'
+  const photo = { mode: t.photoId ? 'keep' : 'none', blob: null, url: '', credit: t.photoCredit || null, auto: false, searching: false, notFound: false };
+  let photoToken = 0;
+  const paintPhoto = () => {
+    const box = $('.temple-photo', sh);
+    const src = photo.mode === 'new' ? `src="${photo.url}"` : photo.mode === 'keep' ? `data-photo="${t.photoId}"` : '';
+    const file = '<input type="file" accept="image/*" hidden data-photo-file>';
+    if (photo.searching) box.innerHTML = '<div class="tp-empty"><span class="muted">Recherche d\'une photo de ce lieu…</span></div>';
+    else if (src) box.innerHTML = `<div class="tp-img"><img ${src} alt=""></div>
+      ${photo.credit ? `<div class="credit">Photo : ${esc(photo.credit.author || 'auteur inconnu')}${photo.credit.license ? ` · ${esc(photo.credit.license)}` : ''} · Wikimedia Commons${photo.auto ? ' · <b>trouvée automatiquement</b>' : ''}</div>` : ''}
+      <div class="tp-actions"><label class="btn small">Changer${file}</label><button type="button" class="btn ghost small" data-photo-remove>Retirer la photo</button></div>`;
+    else box.innerHTML = `<label class="tp-empty add">＋ Ajouter une photo${file}</label>
+      ${photo.notFound ? '<p class="muted small">Pas de photo trouvée automatiquement pour ce lieu. Tu peux en ajouter une toi-même.</p>' : ''}`;
+    hydratePhotos(box);
+  };
+  const autoPhoto = async p => {
+    if (!p.wikidata && !p.commons) { if (photo.mode === 'none' || photo.auto) { photo.mode = 'none'; photo.auto = false; photo.notFound = true; paintPhoto(); } return; }
+    t.wikidata = p.wikidata || t.wikidata;
+    if (photo.mode !== 'none' && !photo.auto) return;   // ne remplace pas une photo choisie à la main
+    const tok = ++photoToken;
+    photo.searching = true; paintPhoto();
+    let found = null;
+    try { found = await findTemplePhoto(p); } catch {}
+    if (tok !== photoToken) return;
+    photo.searching = false;
+    if (found) Object.assign(photo, { mode: 'new', blob: found.blob, url: URL.createObjectURL(found.blob), credit: found.credit, auto: true, notFound: false });
+    else Object.assign(photo, { mode: 'none', blob: null, url: '', credit: null, auto: false, notFound: true });
+    paintPhoto();
+  };
+  sh.addEventListener('change', async e => {
+    if (!e.target.matches('[data-photo-file]') || !e.target.files[0]) return;
+    photoToken++;
+    const blob = await compress(e.target.files[0]);
+    Object.assign(photo, { mode: 'new', blob, url: URL.createObjectURL(blob), credit: null, auto: false, searching: false, notFound: false });
+    paintPhoto();
+  });
+
+  paintKind(); paintRating(); paintLoc(); paintPhoto();
 
   const applyPlace = (p, overwrite) => {
     t.lat = p.lat; t.lng = p.lng;
@@ -715,6 +792,7 @@ function templeForm(existing) {
         const b = e.target.closest('[data-r]');
         if (!b) return;
         applyPlace(rs[+b.dataset.r], true);
+        autoPhoto(rs[+b.dataset.r]);
         box.hidden = true;
         F('where').value = '';
         toast('Lieu trouvé, vérifie les informations');
@@ -738,11 +816,16 @@ function templeForm(existing) {
     if (b.dataset.kind) { t.kind = b.dataset.kind; paintKind(); }
     else if (b.dataset.action === 'form-rate') { const v = +b.dataset.value; t.rating = t.rating === v ? 0 : v; paintRating(); }
     else if (b.hasAttribute('data-search')) doSearch();
+    else if (b.hasAttribute('data-photo-remove')) { photoToken++; Object.assign(photo, { mode: 'none', blob: null, url: '', credit: null, auto: false, notFound: false }); paintPhoto(); }
     else if (b.hasAttribute('data-pick')) {
       const ll = await pickOnMap(hasLL(t) ? [t.lat, t.lng] : null, t.kind);
       if (!ll) return;
       t.lat = ll.lat; t.lng = ll.lng; paintLoc();
-      reversePlace(ll.lat, ll.lng).then(p => p && applyPlace({ ...p, lat: ll.lat, lng: ll.lng, name: '', label: '' }, false)).catch(() => {});
+      reversePlace(ll.lat, ll.lng).then(p => {
+        if (!p) return;
+        applyPlace({ ...p, lat: ll.lat, lng: ll.lng, name: p.isWorship ? p.name : '', label: '' }, false);
+        if (p.isWorship) autoPhoto(p);   // seulement si l'épingle est posée sur un temple/sanctuaire connu
+      }).catch(() => {});
     }
     else if (b.hasAttribute('data-delete')) {
       const n = S.purchases.filter(p => p.templeId === t.id).length;
@@ -769,6 +852,16 @@ function templeForm(existing) {
     t.comment = F('comment').value.trim();
     t.toat = F('toat').checked;
     if (t.toat && S.temples.filter(x => x.toat && x.id !== t.id).length >= TOAT_MAX) { toast(`Maximum ${TOAT_MAX} TOAT`); return; }
+    if (photo.mode === 'new') {
+      if (t.photoId) { await db.del('photos', t.photoId); urlCache.delete(t.photoId); }
+      t.photoId = db.uid();
+      await db.put('photos', { id: t.photoId, blob: photo.blob, createdAt: Date.now() });
+      urlCache.set(t.photoId, photo.url);
+      t.photoCredit = photo.credit || null;
+    } else if (photo.mode === 'none' && t.photoId) {
+      await db.del('photos', t.photoId); urlCache.delete(t.photoId);
+      delete t.photoId; delete t.photoCredit;
+    }
     t.updatedAt = Date.now();
     await db.put('temples', t);
     navigator.storage?.persist?.().catch(() => {});
@@ -1030,7 +1123,18 @@ function bind() {
     }
   });
 
-  document.addEventListener('change', e => {
+  document.addEventListener('change', async e => {
+    if (e.target.matches('[data-hero-file]') && e.target.files[0]) {
+      const t = S.temples.find(x => x.id === S.detailId);
+      if (!t) return;
+      const blob = await compress(e.target.files[0]);
+      t.photoId = db.uid(); delete t.photoCredit;
+      await db.put('photos', { id: t.photoId, blob, createdAt: Date.now() });
+      t.updatedAt = Date.now();
+      await db.put('temples', t);
+      await load(); renderDetail(); toast('Photo ajoutée');
+      return;
+    }
     if (e.target.id === 'import-file' && e.target.files[0]) { importData(e.target.files[0]); e.target.value = ''; }
   });
 

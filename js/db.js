@@ -51,8 +51,10 @@ export async function deletePurchase(p) {
 
 export async function deleteTemple(id) {
   const purchases = (await getAll('purchases')).filter(p => p.templeId === id);
+  const temple = await get('temples', id);
   await tx(['temples', 'purchases', 'photos'], 'readwrite', t => {
     t.objectStore('temples').delete(id);
+    if (temple?.photoId) t.objectStore('photos').delete(temple.photoId);
     purchases.forEach(p => {
       t.objectStore('purchases').delete(p.id);
       (p.photoIds || []).forEach(pid => t.objectStore('photos').delete(pid));

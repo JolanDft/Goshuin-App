@@ -201,6 +201,20 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 .gallery-empty.k-jinja { background: var(--shu); }
 .thumb { position: relative; padding: 0; border: 0; overflow: hidden; background: var(--line); border-radius: 10px; cursor: pointer; display: block; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hero { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--radius); overflow: hidden; aspect-ratio: 4 / 3; background: var(--line); cursor: zoom-in; }
+.hero img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hero-empty { height: 150px; border-radius: var(--radius); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: var(--sumi); color: rgba(255, 255, 255, .9); cursor: pointer; }
+.hero-empty.k-jinja { background: var(--shu); }
+.hero-empty span { font-family: var(--serif); font-size: 3.2rem; line-height: 1; }
+.hero-empty small { font-size: .85rem; font-weight: 600; opacity: .9; }
+.credit { display: block; margin-top: 6px; font-size: .72rem; color: var(--ink-2); text-decoration: none; }
+.temple-photo .tp-img { border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 10; background: var(--line); }
+.temple-photo .tp-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.temple-photo .tp-actions { display: flex; gap: 8px; margin-top: 8px; }
+.temple-photo .tp-actions label { cursor: pointer; }
+.tp-empty { display: flex; align-items: center; justify-content: center; min-height: 90px; border-radius: 12px; border: 2px dashed var(--line); background: var(--paper); color: var(--ink-2); font-weight: 600; }
+.tp-empty.add { cursor: pointer; }
+.temple-photo p { margin: 6px 0 0; }
 .detail-head { padding: 16px 0 6px; display: flex; flex-direction: column; gap: 4px; }
 .detail-head h1 { font-family: var(--serif); font-size: 1.7rem; line-height: 1.2; margin: 6px 0 0; }
 .badges { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
