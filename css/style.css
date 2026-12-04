@@ -96,7 +96,12 @@ input:not([type=checkbox]):not([type=file]), select, textarea {
 input:focus, select:focus, textarea:focus { border-color: var(--shu); box-shadow: 0 0 0 3px var(--shu-soft); }
 textarea { resize: vertical; }
 select { appearance: none; -webkit-appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 30px; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; }
+.grid2 > * { min-width: 0; }
+/* iPhone : le champ date a une largeur minimale qui débordait sur le champ voisin */
+input[type=date] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; text-align: left; }
+input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+.yen-input input { min-width: 0; }
 .search-row { display: flex; gap: 8px; }
 .search-row input { flex: 1; }
 .check { display: flex; align-items: center; gap: 8px; }
