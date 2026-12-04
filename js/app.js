@@ -1,6 +1,7 @@
 import * as db from './db.js';
 import { PREFECTURES, matchPrefecture, ITEMS, KINDS, TOAT_MAX } from './data.js';
 import { JAPAN_VIEWBOX, INSET, PREF_PATHS, PREF_BOUNDS } from './japan-map.js';
+import { editPhoto } from './editor.js';
 
 /* ---------- État ---------- */
 const S = {
@@ -177,7 +178,7 @@ function closeSheet() {
 }
 
 window.addEventListener('popstate', () => {
-  if (!sheets.length || $('.viewer')) return;
+  if (!sheets.length || $('.viewer') || $('.editor')) return;
   const bd = sheets.pop();
   bd._onClose?.();
   bd.classList.remove('open');
@@ -1024,16 +1025,17 @@ function purchaseForm(templeId, existing, presetDate) {
   };
   const paintPhotos = () => {
     const g = $('.photo-grid', sh);
-    g.innerHTML = photos.map((ph, n) => `<div class="thumb">${ph.url ? `<img src="${ph.url}" alt="">` : `<img data-photo="${ph.id}" alt="">`}<button type="button" class="rm" data-rm="${n}" aria-label="Retirer">✕</button><button type="button" class="rot" data-rot="${n}" aria-label="Pivoter">↻</button></div>`).join('') +
+    g.innerHTML = photos.map((ph, n) => `<div class="thumb">${ph.url ? `<img src="${ph.url}" alt="">` : `<img data-photo="${ph.id}" alt="">`}<button type="button" class="rm" data-rm="${n}" aria-label="Retirer">✕</button><button type="button" class="rot" data-rot="${n}" aria-label="Pivoter">↻</button><button type="button" class="crop" data-crop="${n}" aria-label="Recadrer">⛶</button></div>`).join('') +
       `<label class="thumb add-photo"><input type="file" accept="image/*" multiple hidden><span>＋<small>Photo</small></span></label>`;
     hydratePhotos(g);
     $('input[type=file]', g).addEventListener('change', async e => {
       const files = [...e.target.files];
       if (!files.length) return;
-      toast(files.length > 1 ? 'Préparation des photos…' : 'Préparation de la photo…');
       for (const f of files) {
         try {
-          const blob = await compress(f);
+          const edited = await editPhoto(f);
+          if (!edited) continue;
+          const blob = await compress(edited);
           photos.push({ id: db.uid(), blob, url: URL.createObjectURL(blob) });
         } catch { toast('Impossible de lire une photo'); }
       }
@@ -1046,6 +1048,17 @@ function purchaseForm(templeId, existing, presetDate) {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.item) { p.item = b.dataset.item; paintItem(); }
+    else if (b.dataset.crop != null) {
+      const n = +b.dataset.crop, ph = photos[n];
+      const src = ph.blob || await blobOf(ph.id);
+      if (!src) return;
+      const edited = await editPhoto(src);
+      if (!edited) return;
+      const blob = await compress(edited);
+      if (ph.existing) removed.push(ph.id);
+      photos[n] = { id: db.uid(), blob, url: URL.createObjectURL(blob) };
+      paintPhotos();
+    }
     else if (b.dataset.rot != null) {
       const n = +b.dataset.rot, ph = photos[n];
       const src = ph.blob || await blobOf(ph.id);

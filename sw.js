@@ -1,7 +1,7 @@
 // Service worker : l'app fonctionne hors connexion après la première ouverture.
-const VERSION = 'goshuin-v13';
+const VERSION = 'goshuin-v14';
 const SHELL = [
-  './', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/data.js', 'js/japan-map.js', 'manifest.webmanifest',
+  './', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/data.js', 'js/japan-map.js', 'js/editor.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 const LEAFLET = [
