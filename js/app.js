@@ -684,7 +684,7 @@ function filteredTemples() {
     if (f.kind && t.kind !== f.kind) return false;
     if (f.item && !t.items.includes(f.item)) return false;
     if (f.year && !t.ps.some(p => (p.date || '').startsWith(f.year))) return false;
-    if (f.rating && (t.rating || 0) < +f.rating) return false;
+    if (f.rating === 'toat' ? !t.toat : f.rating && (t.rating || 0) < +f.rating) return false;
     if (f.toat && !t.toat) return false;
     if (q) {
       const hay = norm([t.name, t.nameJp, t.city, t.prefecture, prefJa(t.prefecture), t.comment,
@@ -717,18 +717,17 @@ function renderFilters() {
       <label class="field"><span>Préfecture</span><select data-f="pref">${opt('', 'Toutes', f.pref)}${prefs.map(p => opt(p, `${p} ${prefJa(p)}`, f.pref)).join('')}</select></label>
       <label class="field"><span>Ville</span><select data-f="city">${opt('', 'Toutes', f.city)}${cities.map(c => opt(c, c, f.city)).join('')}</select></label>
       <label class="field"><span>Temple / sanctuaire</span><select data-f="kind">${opt('', 'Tous', f.kind)}${Object.entries(KINDS).filter(([k]) => k !== 'autre').map(([k, v]) => opt(k, `${v.mark} ${v.label}`, f.kind)).join('')}</select></label>
-      <label class="field"><span>Acheté</span><select data-f="item">${opt('', 'Tout', f.item)}${Object.entries(ITEMS).map(([k, v]) => opt(k, v.label, f.item)).join('')}</select></label>
       <label class="field"><span>Année</span><select data-f="year">${opt('', 'Toutes', f.year)}${yearsPresent().map(y => opt(y, y, f.year)).join('')}</select></label>
-      <label class="field"><span>Note minimum</span><select data-f="rating">${opt('', 'Toutes', f.rating)}${[1, 2, 3, 4].map(n => opt(String(n), '★'.repeat(n) + ' et +', f.rating)).join('')}</select></label>
+      <label class="field"><span>Note minimum</span><select data-f="rating">${opt('', 'Toutes', f.rating)}${[1, 2, 3, 4].map(n => opt(String(n), '★'.repeat(n) + ' et +', f.rating)).join('')}${opt('toat', '✦ TOAT', f.rating)}</select></label>
     </div>
     <div class="filters-foot">
-      <label class="check"><input type="checkbox" data-f="toat"${f.toat ? ' checked' : ''}> Seulement les TOAT</label>
+      <span></span>
       <button class="btn ghost small" id="reset-filters">Tout effacer</button>
     </div>`;
 }
 
 function activeFilterCount() {
-  return ['pref', 'city', 'kind', 'item', 'year', 'rating', 'toat'].filter(k => S.f[k]).length;
+  return ['pref', 'city', 'kind', 'year', 'rating'].filter(k => S.f[k]).length;
 }
 
 const MODE_LABEL = { ecrit: ['goshuin écrit', 'goshuins écrits'], imprime: ['goshuin imprimé', 'goshuins imprimés'], goshuincho: ['carnet', 'carnets'] };
@@ -752,7 +751,7 @@ function renderPurchaseResults(temples) {
   if (cmp) ps.sort((a, b) => cmp(a, b) || key(b).localeCompare(key(a)));
   const total = ps.reduce((s, p) => s + (Number(p.price) || 0), 0);
   const [one, many] = MODE_LABEL[S.listMode];
-  $('#list-summary').textContent = `${ps.length} ${ps.length > 1 ? many : one}${total ? ' · ' + yen(total) : ''}`;
+  $('#list-summary').innerHTML = `<span>${ps.length} ${ps.length > 1 ? many : one}</span><span>${total ? yen(total) : ''}</span>`;
   const el = $('#results');
   el.className = 'shots';
   if (!ps.length) {
@@ -785,8 +784,8 @@ function renderResults() {
   fc.hidden = !n; fc.textContent = n;
   const total = list.reduce((s, t) => s + t.total, 0);
   const count = list.reduce((s, t) => s + t.ps.length, 0);
-  $('#list-summary').textContent = S.temples.length
-    ? `${list.length} temple${list.length > 1 ? 's' : ''} · ${count} achat${count > 1 ? 's' : ''}${total ? ' · ' + yen(total) : ''}`
+  $('#list-summary').innerHTML = S.temples.length
+    ? `<span>${list.length} temple${list.length > 1 ? 's' : ''} · ${count} achat${count > 1 ? 's' : ''}</span><span>${total ? yen(total) : ''}</span>`
     : '';
   const el = $('#results');
   if (!S.temples.length) {

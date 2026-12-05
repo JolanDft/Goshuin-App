@@ -37,7 +37,7 @@ export const ITEMS = {
 
 export const KINDS = {
   tera: { label: 'Temple', sub: 'bouddhiste', mark: '寺' },
-  jinja: { label: 'Sanctuaire', sub: 'shintō', mark: '⛩' },
+  jinja: { label: 'Sanctuaire', sub: 'shintō', mark: '社' },
   autre: { label: 'Autre lieu', sub: 'château…', mark: '◎' },
 };
 

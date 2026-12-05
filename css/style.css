@@ -519,3 +519,9 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 .bk.lifted .bk-cover { box-shadow: 10px 16px 28px rgba(0, 0, 0, .35); }
 .shelf:has(.lifted) { touch-action: none; }
 img, a { -webkit-touch-callout: none; }
+
+#list-summary { display: flex; flex-direction: column; line-height: 1.35; white-space: nowrap; }
+#list-summary span:last-child { font-weight: 700; color: var(--ink); }
+.list-tools .sort { min-width: 0; flex: 0 1 auto; }
+.list-tools .sort select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+#list-summary { flex: none; }
