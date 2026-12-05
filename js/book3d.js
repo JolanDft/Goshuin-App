@@ -6,8 +6,8 @@ const DEG = Math.PI / 180;
 const FOLD = 58;          // pliure des pages voisines (degrés) quand le carnet est ouvert
 const CLOSED = 88;        // pliure quand le carnet est fermé (pages presque de profil)
 
-export function mountAccordion(stage, pages, { photoURL, onTap, onChange }) {
-  const RANGE = 5;   // pages dessinées de part et d'autre de la page regardée
+export function mountAccordion(stage, pages, { photoURL, onTap, onChange, start = null }) {
+  const RANGE = 2.2;   // pages dessinées de part et d'autre de la page regardée
   stage.innerHTML = `<div class="acc-floor"></div><div class="acc"><div class="acc-strip">${pages.map((p, i) => `
     <div class="acc-panel ${p.cls || ''}" data-i="${i}">
       <div class="acc-face acc-front"${p.photoId ? ` data-src="${p.photoId}"` : ''}></div>
@@ -23,9 +23,9 @@ export function mountAccordion(stage, pages, { photoURL, onTap, onChange }) {
   });
 
   let W = 0, H = 0;
-  let f = 0;            // page regardée (nombre à virgule pendant le défilement)
-  let open = 0;         // 0 = fermé, 1 = ouvert
-  let target = null, anim = 0, openTarget = 0;
+  let f = start != null ? start : Math.min(0.5, n - 1);   // page regardée (0.5 = couverture et 1re page côte à côte)
+  let open = 1;         // 0 = fermé, 1 = ouvert
+  let target = null, anim = 0, openTarget = 1;
 
   const size = () => {
     const r = stage.getBoundingClientRect();

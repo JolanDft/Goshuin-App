@@ -437,7 +437,7 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 .acc-back { transform: rotateY(180deg); background: #efe6d3; }
 .acc-shade { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: linear-gradient(90deg, rgba(40, 25, 10, .05), rgba(40, 25, 10, .55)); }
 .acc-panel.left .acc-shade { background: linear-gradient(270deg, rgba(40, 25, 10, .05), rgba(40, 25, 10, .55)); }
-.acc-panel.is-cover .acc-face { background: #6b2a22; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .25); }
+.acc-panel.is-cover .acc-face { background-color: #6b2a22; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .25); }
 .acc-panel.is-blank .acc-front::after { content: "御朱印"; position: absolute; inset: 0; display: grid; place-items: center; writing-mode: vertical-rl; font-family: var(--serif); color: rgba(120, 90, 40, .25); font-size: 1.4rem; }
 .acc-panel::after { content: ""; position: absolute; left: 0; right: 0; bottom: -18px; height: 14px; border-radius: 50%; background: rgba(0, 0, 0, .18); filter: blur(6px); transform: translateZ(-1px); }
 
@@ -502,3 +502,13 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 .acc-front { background-size: cover; background-position: center; }
 .p-book { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-size: .85rem; font-weight: 600; color: var(--ink); text-decoration: none; padding: 3px 10px 3px 4px; border-radius: 999px; background: var(--washi); border: 1px solid var(--line); }
 .p-book i { font-style: normal; font-family: var(--serif); width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: var(--shu-soft); color: var(--shu-dark); font-size: .75rem; }
+
+.acc-panel .acc-front { background-size: cover; background-position: center; background-repeat: no-repeat; }
+.acc-panel.is-cover .acc-front[style*="background-image"] { background-color: transparent; }
+/* Choix du carnet par couverture */
+.book-pick { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 8px; scrollbar-width: none; }
+.book-pick::-webkit-scrollbar { display: none; }
+.book-pick button { flex: none; width: 62px; height: 88px; border-radius: 4px 8px 8px 4px; border: 0; padding: 0; background: #6b2a22 center / cover no-repeat; box-shadow: 2px 3px 8px rgba(0, 0, 0, .25); cursor: pointer; position: relative; opacity: .55; transition: opacity .15s, transform .15s; }
+.book-pick button.on { opacity: 1; transform: translateY(-3px); box-shadow: 0 0 0 3px var(--shu), 2px 6px 12px rgba(0, 0, 0, .3); }
+.book-pick button.none { background: var(--paper); border: 2px dashed var(--line); box-shadow: none; display: grid; place-items: center; font-size: 1.3rem; color: var(--ink-2); }
+.book-pick button.none.on { box-shadow: 0 0 0 3px var(--shu); }

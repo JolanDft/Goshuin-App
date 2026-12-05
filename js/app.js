@@ -865,7 +865,7 @@ function renderDetail() {
             </div>
             ${p.note ? `<div class="p-note">${esc(p.note)}</div>` : ''}
             <div class="p-date">${p.date ? fmtDate(p.date) : 'Date inconnue'}</div>
-            ${p.bookId && S.purchases.some(b => b.id === p.bookId) ? `<a class="p-book" href="#/book/${p.bookId}"><i>帳</i>${esc(bookTemple(S.purchases.find(b => b.id === p.bookId))?.name || 'Carnet')}</a>` : ''}
+            ${p.bookId && S.purchases.some(b => b.id === p.bookId) ? `<a class="p-book" href="#/book/${p.bookId}/${p.id}"><i>帳</i>${esc(bookTemple(S.purchases.find(b => b.id === p.bookId))?.name || 'Carnet')}</a>` : ''}
             ${p.price !== '' && p.price != null ? `<div class="p-price">${yen(p.price)}</div>` : ''}
             ${(p.photoIds || []).length > 1 ? `<div class="p-more">${p.photoIds.slice(1).map((id, n) => `<button class="thumb" data-action="view" data-ids="${p.photoIds.join(',')}" data-n="${n + 1}"><img data-photo="${id}" alt=""></button>`).join('')}</div>` : ''}
           </div>
@@ -1010,7 +1010,9 @@ function renderBook() {
     </div>
     <div class="book-stage"></div>`;
   const count = $('.book-count', el);
+  const fi = S.bookFocus ? pages.findIndex(pg => pg.g?.id === S.bookFocus) : -1;
   bookView = mountAccordion($('.book-stage', el), pages, {
+    start: fi > 0 ? fi : null,
     photoURL: id => thumbURL(id, 900),
     onChange: i => {
       const g = pages[i]?.g;
@@ -1411,7 +1413,10 @@ function purchaseForm(templeId, existing, presetDate) {
     <form class="sheet-body" novalidate>
       <div class="field"><span>Qu'avez-vous acheté ?</span>
         <div class="item-grid">${Object.entries(ITEMS).map(([k, v]) => `<button type="button" data-item="${k}"><b>${v.icon}</b>${v.label}</button>`).join('')}</div></div>
-      <label class="field book-field"><span>Carnet</span><select name="bookId"><option value="">Aucun</option>${booksList().filter(b => b.id !== p.id).map(b => `<option value="${b.id}">${esc(bookName(b))}${b.date ? ' · ' + fmtShort(b.date) : ''}</option>`).join('')}</select></label>
+      <div class="field book-field"><span>Carnet</span><div class="book-pick">
+        <button type="button" class="none" data-book="" aria-label="Aucun carnet">✕</button>
+        ${booksList().filter(b => b.id !== p.id).map(b => `<button type="button" data-book="${b.id}" ${b.photoIds?.[0] ? `data-bg="${b.photoIds[0]}"` : ''} aria-label="${esc(bookName(b))}"></button>`).join('')}
+      </div></div>
       <label class="field"><span>Précision <small class="muted">(facultatif)</small></span><input name="note" placeholder="Édition limitée, saisonnier…" autocomplete="off"></label>
       <div class="grid2">
         <label class="field"><span>Date</span><input type="date" name="date"></label>
@@ -1427,7 +1432,11 @@ function purchaseForm(templeId, existing, presetDate) {
   F('note').value = p.note || '';
   F('date').value = p.date || today();
   F('price').value = p.price ?? '';
-  F('bookId').value = p.bookId ?? (isNew ? bookForDate(p.date) : '');
+  let bookSel = p.bookId ?? (isNew ? bookForDate(p.date) : '');
+  const paintBook = () => $$('[data-book]', sh).forEach(b => b.classList.toggle('on', b.dataset.book === bookSel));
+  $$('.book-pick [data-bg]', sh).forEach(d => thumbURL(d.dataset.bg, 200).then(u => { if (u) d.style.backgroundImage = `url("${u}")`; }));
+  paintBook();
+  $('.book-pick', sh).addEventListener('click', e => { const b = e.target.closest('[data-book]'); if (b) { bookSel = b.dataset.book; paintBook(); } });
 
   const notePh = { ecrit: 'Édition limitée, saisonnier…', imprime: 'Édition limitée, saisonnier…', goshuincho: 'Couleur, motif du carnet…', autre: 'Omamori, ema…' };
   const paintItem = () => {
@@ -1504,7 +1513,7 @@ function purchaseForm(templeId, existing, presetDate) {
     const pr = F('price').value;
     p.price = pr === '' ? '' : Math.max(0, Math.round(+pr));
     if (BOOKABLE.includes(p.item)) {
-      const nb = F('bookId').value;
+      const nb = bookSel;
       if (nb !== (existing?.bookId ?? null)) {
         p.bookId = nb;
         p.bookPage = nb ? Math.max(0, ...S.purchases.filter(x => x.bookId === nb && x.id !== p.id).map(x => x.bookPage || 0)) + 1 : undefined;
@@ -1586,7 +1595,8 @@ function updateBackupDot() {
 
 /* ---------- Navigation ---------- */
 function route() {
-  const [view, id] = (location.hash.replace(/^#\/?/, '') || 'map').split('/');
+  const [view, id, sub] = (location.hash.replace(/^#\/?/, '') || 'map').split('/');
+  S.bookFocus = view === 'book' ? sub || null : null;
   S.view = ['map', 'list', 'temple', 'collection', 'books', 'book'].includes(view) ? view : 'map';
   if (S.view !== 'book' && bookView) { bookView.destroy(); bookView = null; }
   S.detailId = id || null;
