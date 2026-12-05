@@ -308,7 +308,7 @@ async function autoFillPhotos() {
 }
 
 /* ---------- Carte ---------- */
-let map = null, markers = null, fitted = false;
+let map = null, fitted = false;
 // Fond de carte : OpenFreeMap (vectoriel), allégé, noms en français, avec relief
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const DEM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
@@ -373,33 +373,37 @@ function getStyle() {
   return stylePromise;
 }
 
-// Carte limitée au Japon
+// Carte MapLibre native (rendu GPU : zoom fluide), limitée au Japon
+const llb = b => [[b[0][1], b[0][0]], [b[1][1], b[1][0]]];   // [[lat,lng],[lat,lng]] -> [[lng,lat],[lng,lat]]
+const BLANK_STYLE = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f3f0e8' } }] };
+const FALLBACK_STYLE = {
+  version: 8,
+  sources: { osm: { type: 'raster', tiles: ['a', 'b', 'c'].map(x => FALLBACK_TILES.replace('{s}', x)), tileSize: 256, maxzoom: 19,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · OSM France' } },
+  layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
+};
+
 function createMap(el, opts = {}) {
-  const m = L.map(el, { minZoom: 4, maxZoom: 18, maxBounds: JAPAN_LIMITS, maxBoundsViscosity: 1, ...opts });
-  m.attributionControl.setPrefix(false);
-  const fallback = () => L.tileLayer(FALLBACK_TILES, {
-    subdomains: 'abc', maxZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · OSM France',
-  }).addTo(m);
-  if (L.maplibreGL && window.maplibregl?.supported?.() !== false) {
-    getStyle().then(style => {
-      if (!m._container?.isConnected) return;
-      if (!style) return fallback();
-      const gl = L.maplibreGL({ style: structuredClone(style), attribution: ATTR }).addTo(m);
-      // Force le premier affichage (sinon la carte reste vide jusqu'au premier déplacement)
-      const refresh = () => { m.invalidateSize(); gl._update?.(); gl.getMaplibreMap?.()?.resize(); };
-      gl.getMaplibreMap?.()?.once('load', refresh);
-      setTimeout(refresh, 400);
-    });
-  } else fallback();
+  const m = new maplibregl.Map({
+    container: el, style: BLANK_STYLE, bounds: llb(JAPAN), maxBounds: llb(JAPAN_LIMITS),
+    minZoom: 3, maxZoom: 18, dragRotate: false, pitchWithRotate: false, touchPitch: false,
+    attributionControl: false, fadeDuration: 0, pixelRatio: Math.min(window.devicePixelRatio || 1, 2), ...opts,
+  });
+  m.touchZoomRotate.disableRotation();
+  m.keyboard.disableRotation?.();
+  m.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+  getStyle().then(style => {
+    if (!el.isConnected && typeof el !== 'string') return;
+    m.setStyle(style ? structuredClone(style) : FALLBACK_STYLE);
+  });
   return m;
 }
 
-function pinIcon(t) {
-  return L.divIcon({
-    className: 'pin-wrap',
-    html: `<div class="pin pin-${t.kind || 'tera'}${t.toat ? ' pin-toat' : ''}"><span>${kindMark(t.kind)}</span></div>`,
-    iconSize: [38, 46], iconAnchor: [19, 44],
-  });
+function pinEl(t) {
+  const d = document.createElement('div');
+  d.className = 'pin-wrap';
+  d.innerHTML = `<div class="pin pin-${t.kind || 'tera'}${t.toat ? ' pin-toat' : ''}"><span>${kindMark(t.kind)}</span></div>`;
+  return d;
 }
 
 function mapTemples() {
@@ -408,32 +412,38 @@ function mapTemples() {
     k === 'all' || (k === 'toat' ? t.toat : S.purchases.some(p => p.templeId === t.id && p.item === k))));
 }
 
-function fitAll(animate = true) {
-  const ts = mapTemples();
-  if (!map) return;
-  if (ts.length) map.fitBounds(L.latLngBounds(ts.map(t => [t.lat, t.lng])), { padding: [50, 50], maxZoom: 14, animate });
-  else map.fitBounds(JAPAN, { animate });
+function boundsOf(ts) {
+  const lats = ts.map(t => t.lat), lngs = ts.map(t => t.lng);
+  return [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]];
 }
 
+function fitAll(animate = true) {
+  if (!map) return;
+  const ts = mapTemples();
+  const opt = { padding: 50, maxZoom: 13, duration: animate ? 600 : 0 };
+  map.fitBounds(ts.length ? boundsOf(ts) : llb(JAPAN), opt);
+}
+
+let markerObjs = [], lastPinTap = 0;
 function renderMap() {
   const empty = $('#map-empty');
-  if (!window.L) {
+  if (!window.maplibregl) {
     empty.hidden = false;
     empty.innerHTML = `<p>La carte a besoin d'internet pour se charger la première fois.</p><button class="btn" onclick="location.reload()">Réessayer</button>`;
     return;
   }
   if (!map) {
-    map = createMap('map', { zoomControl: false });
-    markers = L.layerGroup().addTo(map);
-    map.fitBounds(JAPAN);
-    map.on('click', hidePeek);
+    map = createMap('map');
+    map.on('click', () => { if (Date.now() - lastPinTap > 400) hidePeek(); });
   }
-  requestAnimationFrame(() => map.invalidateSize());
-  markers.clearLayers();
+  requestAnimationFrame(() => map.resize());
+  markerObjs.forEach(mk => mk.remove());
   const ts = mapTemples();
-  ts.sort((a, b) => (a.toat ? 1 : 0) - (b.toat ? 1 : 0)).forEach(t => {
-    L.marker([t.lat, t.lng], { icon: pinIcon(t), zIndexOffset: t.toat ? 500 : 0, title: t.name })
-      .on('click', () => showPeek(t.id)).addTo(markers);
+  markerObjs = ts.sort((a, b) => (a.toat ? 1 : 0) - (b.toat ? 1 : 0)).map(t => {
+    const el = pinEl(t);
+    el.title = t.name;
+    el.addEventListener('click', e => { e.stopPropagation(); lastPinTap = Date.now(); showPeek(t.id); });
+    return new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([t.lng, t.lat]).addTo(map);
   });
   const noPos = S.temples.filter(t => !hasLL(t)).length;
   if (!S.temples.length) {
@@ -447,12 +457,12 @@ function renderMap() {
   if (S.focusPref) {
     const bnd = PREF_BOUNDS[prefIndex(S.focusPref) + 1];
     S.focusPref = null; fitted = true;
-    if (bnd) map.fitBounds(bnd, { padding: [20, 20] });
+    if (bnd) requestAnimationFrame(() => map.fitBounds(llb(bnd), { padding: 20, duration: 0 }));
   } else if (S.focus) {
     const t = S.temples.find(x => x.id === S.focus);
-    S.focus = null;
-    if (t && hasLL(t)) { map.setView([t.lat, t.lng], 15); showPeek(t.id); }
-  } else if (!fitted && ts.length) { fitAll(false); fitted = true; }
+    S.focus = null; fitted = true;
+    if (t && hasLL(t)) { requestAnimationFrame(() => map.jumpTo({ center: [t.lng, t.lat], zoom: 14 })); showPeek(t.id); }
+  } else if (!fitted && ts.length) { requestAnimationFrame(() => fitAll(false)); fitted = true; }
 }
 
 function showPeek(id) {
@@ -483,28 +493,31 @@ function pickOnMap(start, kind) {
       <header class="sheet-head"><button class="icon-btn" data-close aria-label="Fermer">✕</button>
         <h2>Placer le temple</h2><button class="btn small primary" data-ok>Valider</button></header>
       <div class="picker"><div class="picker-map"></div><p class="picker-hint">Touche la carte pour poser l'épingle, puis fais-la glisser pour ajuster.</p></div>`, 'full');
-    if (!window.L) {
+    if (!window.maplibregl) {
       $('.picker-map', sh).innerHTML = '<p class="pad">La carte n\'est pas disponible hors connexion.</p>';
       sh.parentElement._onClose = () => res(null);
       return;
     }
-    const m = createMap($('.picker-map', sh), { zoomControl: true });
+    const m = createMap($('.picker-map', sh));
+    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     const others = S.temples.filter(hasLL);
-    if (start) m.setView(start, 16);
-    else if (map && S.temples.length) m.setView(map.getCenter(), Math.max(map.getZoom(), 6));
-    else if (others.length) m.setView([others.at(-1).lat, others.at(-1).lng], 12);
-    else m.fitBounds(JAPAN);
+    if (start) m.jumpTo({ center: [start[1], start[0]], zoom: 15 });
+    else if (map && S.temples.length) m.jumpTo({ center: map.getCenter(), zoom: Math.max(map.getZoom(), 5) });
+    else if (others.length) m.jumpTo({ center: [others.at(-1).lng, others.at(-1).lat], zoom: 11 });
     let mk = null;
-    const place = ll => {
-      if (mk) mk.setLatLng(ll);
-      else mk = L.marker(ll, { draggable: true, icon: pinIcon({ kind }) }).addTo(m);
+    const put = ll => {
+      if (mk) mk.setLngLat(ll);
+      else mk = new maplibregl.Marker({ element: pinEl({ kind }), anchor: 'bottom', draggable: true }).setLngLat(ll).addTo(m);
       $('[data-ok]', sh).disabled = false;
     };
-    if (start) place(start);
+    if (start) put([start[1], start[0]]);
     else $('[data-ok]', sh).disabled = true;
-    m.on('click', e => place(e.latlng));
-    setTimeout(() => m.invalidateSize(), 300);
-    $('[data-ok]', sh).addEventListener('click', () => { result = mk && mk.getLatLng(); closeSheet(); });
+    m.on('click', e => put(e.lngLat));
+    setTimeout(() => m.resize(), 300);
+    $('[data-ok]', sh).addEventListener('click', () => {
+      if (mk) { const p = mk.getLngLat(); result = { lat: p.lat, lng: p.lng }; }
+      closeSheet();
+    });
     sh.parentElement._onClose = () => { m.remove(); res(result); };
   });
 }
@@ -1318,7 +1331,7 @@ function bind() {
 async function start() {
   bind();
   await load();
-  if (!window.L && document.readyState !== 'complete') await new Promise(res => { window.addEventListener('load', res, { once: true }); setTimeout(res, 5000); });
+  if (!window.maplibregl && document.readyState !== 'complete') await new Promise(res => { window.addEventListener('load', res, { once: true }); setTimeout(res, 5000); });
   route();
   setTimeout(autoFillPhotos, 1500);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
