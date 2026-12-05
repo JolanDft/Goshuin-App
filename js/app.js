@@ -123,12 +123,34 @@ function viewer(ids, start = 0) {
   let i = start;
   const el = document.createElement('div');
   el.className = 'viewer';
-  el.innerHTML = `<img alt=""><button class="icon-btn v-close" aria-label="Fermer">✕</button>
+  el.innerHTML = `<img alt="" draggable="false"><button class="icon-btn v-close" aria-label="Fermer">✕</button>
     ${ids.length > 1 ? '<button class="icon-btn v-prev" aria-label="Précédente">‹</button><button class="icon-btn v-next" aria-label="Suivante">›</button>' : ''}
     <div class="v-count"></div>`;
   document.body.appendChild(el);
+  const img = $('img', el);
+  // Zoom : z = échelle, x/y = décalage
+  let z = 1, x = 0, y = 0;
+  const apply = (anim = false) => {
+    img.style.transition = anim ? 'transform .2s' : 'none';
+    img.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
+  };
+  const clamp = () => {
+    if (z <= 1) { z = 1; x = 0; y = 0; return; }
+    const mx = (img.offsetWidth * z - el.clientWidth) / 2, my = (img.offsetHeight * z - el.clientHeight) / 2;
+    x = Math.max(-Math.max(0, mx), Math.min(Math.max(0, mx), x));
+    y = Math.max(-Math.max(0, my), Math.min(Math.max(0, my), y));
+  };
+  // Zoom autour d'un point de l'écran (px, py)
+  const zoomAt = (nz, px, py) => {
+    nz = Math.min(6, Math.max(1, nz));
+    const r = el.getBoundingClientRect();
+    const cx = px - r.left - r.width / 2, cy = py - r.top - r.height / 2;
+    x = cx - (cx - x) * nz / z; y = cy - (cy - y) * nz / z; z = nz;
+    clamp();
+  };
   const show = async () => {
-    $('img', el).src = await photoURL(ids[i]);
+    z = 1; x = 0; y = 0; apply();
+    img.src = await photoURL(ids[i]);
     $('.v-count', el).textContent = ids.length > 1 ? `${i + 1} / ${ids.length}` : '';
   };
   const go = d => { i = (i + d + ids.length) % ids.length; show(); };
@@ -138,16 +160,53 @@ function viewer(ids, start = 0) {
   el.addEventListener('click', e => {
     if (e.target.closest('.v-prev')) go(-1);
     else if (e.target.closest('.v-next')) go(1);
-    else if (e.target.closest('.v-close') || e.target === el) history.back();
+    else if (e.target.closest('.v-close') || (e.target === el && z === 1)) history.back();
   });
-  let x0 = null;
-  el.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
-  el.addEventListener('touchend', e => {
-    if (x0 == null || ids.length < 2) return;
-    const dx = e.changedTouches[0].clientX - x0;
-    if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
-    x0 = null;
+  // Molette (ordinateur)
+  el.addEventListener('wheel', e => { e.preventDefault(); zoomAt(z * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY); apply(); }, { passive: false });
+  // Doigts : pincer pour zoomer, glisser pour déplacer ou changer de photo, double-tap
+  const pts = new Map();
+  let pinch = null, pan = null, lastTap = 0, swipeX = null;
+  img.addEventListener('pointerdown', e => {
+    img.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+      pan = null; swipeX = null;
+    } else if (pts.size === 1) {
+      pan = { x: e.clientX, y: e.clientY, ox: x, oy: y };
+      swipeX = z === 1 ? e.clientX : null;
+      const now = Date.now();
+      if (now - lastTap < 300) { zoomAt(z > 1 ? 1 : 2.5, e.clientX, e.clientY); apply(true); lastTap = 0; pan = null; swipeX = null; }
+      else lastTap = now;
+    }
   });
+  img.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size >= 2) {
+      const [a, b] = [...pts.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      zoomAt(pinch.z * d / pinch.d, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      apply();
+    } else if (pan && z > 1) {
+      x = pan.ox + e.clientX - pan.x; y = pan.oy + e.clientY - pan.y;
+      clamp(); apply();
+    }
+  });
+  const up = e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinch = null;
+    if (swipeX != null && pts.size === 0 && ids.length > 1 && z === 1) {
+      const dx = e.clientX - swipeX;
+      if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
+    }
+    if (pts.size === 0) { pan = null; swipeX = null; }
+  };
+  img.addEventListener('pointerup', up);
+  img.addEventListener('pointercancel', up);
   show();
 }
 
@@ -777,13 +836,6 @@ async function renderCollection() {
       <p class="muted small">${usage}${usage && persisted ? ' · ' : ''}${persisted ? 'stockage protégé' : ''}</p>
     </div>
 
-    <h2 class="section-title">Installer l'app</h2>
-    <div class="panel small">
-      <p><b>iPhone</b> : dans Safari, bouton Partager → « Sur l'écran d'accueil ».</p>
-      <p><b>Android</b> : dans Chrome, menu ⋮ → « Installer l'application » ou « Ajouter à l'écran d'accueil ».</p>
-      <p class="muted">Pour partager l'app, envoie simplement le lien de cette page. Chacun aura sa propre collection.</p>
-    </div>
-
     <button class="btn danger-ghost wide" data-action="wipe">Effacer toute ma collection</button>
     <p class="muted small center">Carte © OpenFreeMap · OpenMapTiles · OpenStreetMap · Goshuin v4</p>
     <div class="spacer"></div>`;
@@ -1200,7 +1252,15 @@ function render() {
 }
 
 /* ---------- Événements globaux ---------- */
+function blockPageZoom() {
+  const own = t => t.closest?.('#map, .picker-map, .viewer, .ed-stage');
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault(), { passive: false }));
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1 && !own(e.target)) e.preventDefault(); }, { passive: false });
+  // le double-tap est déjà neutralisé par « touch-action: manipulation » (CSS)
+}
+
 function bind() {
+  blockPageZoom();
   window.addEventListener('hashchange', route);
   $('#add-btn').addEventListener('click', () => templeForm());
 
