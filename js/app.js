@@ -62,6 +62,25 @@ async function saveToatOrder(ids) {
   }
 }
 
+/* ---------- Yens / euros ---------- */
+let eurRate = +localStorage.getItem('eurRate') || 0.00575;   // 1 ¥ en € (taux de secours)
+async function refreshRate() {
+  const last = +localStorage.getItem('eurRateAt') || 0;
+  if (Date.now() - last < 12 * 3600e3 || !navigator.onLine) return;
+  try {
+    const j = await (await fetch('https://api.frankfurter.dev/v1/latest?from=JPY&to=EUR')).json();
+    if (j?.rates?.EUR) {
+      eurRate = j.rates.EUR;
+      localStorage.setItem('eurRate', eurRate);
+      localStorage.setItem('eurRateAt', Date.now());
+      if (S.view === 'collection') renderCollection();
+    }
+  } catch {}
+}
+const money = n => localStorage.getItem('currency') === 'eur'
+  ? (n * eurRate).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })
+  : (n ? yen(n) : '¥0');
+
 /* ---------- Données ---------- */
 async function load() {
   [S.temples, S.purchases] = await Promise.all([db.getAll('temples'), db.getAll('purchases')]);
@@ -563,7 +582,7 @@ function pickOnMap(start, kind) {
     const sh = openSheet(`
       <header class="sheet-head"><button class="icon-btn" data-close aria-label="Fermer">✕</button>
         <h2>Placer le temple</h2><button class="btn small primary" data-ok>Valider</button></header>
-      <div class="picker"><div class="picker-map"></div><p class="picker-hint">Touche la carte pour poser l'épingle, puis fais-la glisser pour ajuster.</p></div>`, 'full');
+      <div class="picker"><div class="picker-map"></div></div>`, 'full');
     if (!window.maplibregl) {
       $('.picker-map', sh).innerHTML = '<p class="pad">La carte n\'est pas disponible hors connexion.</p>';
       sh.parentElement._onClose = () => res(null);
@@ -822,7 +841,7 @@ async function renderCollection() {
       <div><b>${S.temples.length}</b><span>temples & sanctuaires</span></div>
       <div><b>${goshuins}</b><span>goshuins</span></div>
       <div><b>${carnets}</b><span>carnet${carnets > 1 ? 's' : ''}</span></div>
-      <div><b>${total ? yen(total) : '¥0'}</b><span>dépensés</span></div>
+      <button type="button" class="stat-money" data-action="toggle-currency"><b>${money(total)}</b><span>dépensés</span></button>
     </div>
 
     <h2 class="section-title">Préfectures visitées</h2>
@@ -833,17 +852,13 @@ async function renderCollection() {
         ${PREFECTURES.map((p, n) => `<path class="pref${prefs.has(p.fr) ? ' on' : ''}" data-pref="${esc(p.fr)}" d="${PREF_PATHS[n + 1]}"><title>${esc(p.fr)} ${p.ja}</title></path>`).join('')}
       </svg>
       <div class="pref-tip" hidden></div>
-      <div class="pref-zoom"><button type="button" data-z="in" aria-label="Zoomer">＋</button><button type="button" data-z="out" aria-label="Dézoomer">－</button><button type="button" data-z="reset" aria-label="Recentrer">⟲</button></div>
-      <p class="muted small credit">Fond de carte : 地球地図日本 (Global Map Japan, GSI)</p>
     </div>
 
     <h2 class="section-title">Temples of all time <small>${toats.length} / ${TOAT_MAX}</small></h2>
-    ${toats.length > 1 ? '<p class="muted small toat-help">Fais glisser ☰ pour changer l\'ordre.</p>' : ''}
     <div class="toat-slots">${toats.map((t, n) => `<div class="toat-slot on" data-id="${t.id}"><span class="rank">${n + 1}</span><a href="#/temple/${t.id}">${esc(t.name)}</a><span class="grip" aria-label="Déplacer">☰</span></div>`).join('')}${Array.from({ length: TOAT_MAX - toats.length }, (_, n) => `<div class="toat-slot"><span class="rank">${toats.length + n + 1}</span><i class="muted">Libre</i></div>`).join('')}</div>
 
     <h2 class="section-title">Sauvegarde</h2>
     <div class="panel">
-      <p class="small">Tes goshuins et tes photos sont enregistrés <b>uniquement sur ce téléphone</b>. Exporte régulièrement un fichier de sauvegarde et range-le dans iCloud, Google Drive ou tes fichiers.</p>
       <p class="small ${days === null || days > 14 ? 'warn' : 'muted'}">${days === null ? 'Aucune sauvegarde faite pour l\'instant.' : days === 0 ? 'Dernière sauvegarde : aujourd\'hui.' : `Dernière sauvegarde : il y a ${days} jour${days > 1 ? 's' : ''}.`}</p>
       <div class="btn-col">
         <button class="btn primary" data-action="export">Exporter une sauvegarde</button>
@@ -853,7 +868,6 @@ async function renderCollection() {
     </div>
 
     <button class="btn danger-ghost wide" data-action="wipe">Effacer toute ma collection</button>
-    <p class="muted small center">Carte © OpenFreeMap · OpenMapTiles · OpenStreetMap · Goshuin v4</p>
     <div class="spacer"></div>`;
   setupPrefMap($('.pref-map', el));
   setupToatSort($('.toat-slots', el));
@@ -1009,13 +1023,6 @@ function setupPrefMap(box) {
   };
   svg.addEventListener('pointerup', up);
   svg.addEventListener('pointercancel', up);
-  $('.pref-zoom', box).addEventListener('click', e => {
-    const z = e.target.closest('[data-z]')?.dataset.z;
-    const r = rect();
-    if (z === 'in') zoomAt(1.6, r.left + r.width / 2, r.top + r.height / 2);
-    else if (z === 'out') zoomAt(1 / 1.6, r.left + r.width / 2, r.top + r.height / 2);
-    else if (z === 'reset') { vb = { x: 0, y: 0, w: BW, h: BH }; setVB(); select(null); }
-  });
 }
 
 /* ---------- Formulaire temple ---------- */
@@ -1526,6 +1533,10 @@ function bind() {
     }
     else if (a === 'filter-pref') { resetFilters(); S.f.pref = b.dataset.pref; location.hash = '#/list'; }
     else if (a === 'export') exportData();
+    else if (a === 'toggle-currency') {
+      localStorage.setItem('currency', localStorage.getItem('currency') === 'eur' ? 'jpy' : 'eur');
+      renderCollection();
+    }
     else if (a === 'wipe') {
       const ok = await ask('Tout effacer ?', 'Tous les temples, achats et photos seront supprimés de ce téléphone. Pense à exporter une sauvegarde avant.',
         [{ label: 'Tout effacer définitivement', value: true, cls: 'danger' }]);
@@ -1561,6 +1572,7 @@ async function start() {
   if (!window.maplibregl && document.readyState !== 'complete') await new Promise(res => { window.addEventListener('load', res, { once: true }); setTimeout(res, 5000); });
   route();
   setTimeout(autoFillPhotos, 1500);
+  refreshRate();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }

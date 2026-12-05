@@ -142,7 +142,6 @@ export function editPhoto(blob) {
         ${[0, 1, 2, 3].map(i => `<div class="ed-h" data-i="${i}"></div>`).join('')}
         <canvas class="ed-loupe" width="240" height="240" hidden></canvas>
       </div>
-      <p class="ed-hint">Fais glisser les 4 coins sur les bords du goshuin.</p>
       <div class="ed-bar ed-bar-crop">
         <button type="button" data-ed="rotate">↻ Pivoter</button>
         <button type="button" data-ed="full">Photo entière</button>
@@ -245,9 +244,6 @@ export function editPhoto(blob) {
       el.querySelector('[data-ed="next"]').textContent = s === 'crop' ? 'Suivant' : 'Utiliser';
       el.querySelector('.ed-bar-crop').hidden = s !== 'crop';
       el.querySelector('.ed-bar-result').hidden = s === 'crop';
-      el.querySelector('.ed-hint').textContent = s === 'crop'
-        ? 'Fais glisser les 4 coins sur les bords du goshuin.'
-        : 'L\'effet scan éclaircit le papier et renforce l\'encre.';
       draw();
     };
 

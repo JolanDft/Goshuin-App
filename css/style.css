@@ -405,3 +405,8 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 .toat-slot a { flex: 1; color: inherit; text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toat-slot .grip { margin-left: auto; padding: 4px 6px; font-size: 1.2rem; color: #a8925a; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .toat-slot.dragging { position: relative; z-index: 5; box-shadow: 0 8px 20px rgba(0, 0, 0, .2); }
+
+.stats .stat-money { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; align-items: center; text-align: center; cursor: pointer; font: inherit; color: inherit; }
+.stats .stat-money b { font-size: 1.4rem; font-family: var(--serif); font-variant-numeric: tabular-nums; }
+.stats .stat-money span { font-size: .75rem; color: var(--ink-2); }
+.pref-score { bottom: 18px !important; }
