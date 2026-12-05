@@ -102,6 +102,7 @@ const BOOKABLE = ['ecrit', 'imprime'];
 const booksList = () => S.purchases.filter(p => p.item === 'goshuincho')
   .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0));
 const bookTemple = b => S.temples.find(t => t.id === b.templeId);
+const shelfList = () => booksList().sort((a, b) => (a.shelf ?? 1e9) - (b.shelf ?? 1e9));
 const bookName = b => `Carnet ${bookTemple(b)?.name || ''}`.trim();
 const bookPages = id => S.purchases.filter(p => p.bookId === id && BOOKABLE.includes(p.item))
   .sort((a, b) => (a.bookPage ?? 1e9) - (b.bookPage ?? 1e9) || (a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0));
@@ -697,6 +698,7 @@ function filteredTemples() {
     recent: (a, b) => dateOf(b).localeCompare(dateOf(a)),
     old: (a, b) => (a.firstDate || dateOf(a)).localeCompare(b.firstDate || dateOf(b)),
     rating: (a, b) => (b.toat - a.toat) || ((b.rating || 0) - (a.rating || 0)) || dateOf(b).localeCompare(dateOf(a)),
+    rating_asc: (a, b) => (a.toat - b.toat) || ((a.rating || 0) - (b.rating || 0)) || dateOf(b).localeCompare(dateOf(a)),
     spent: (a, b) => b.total - a.total,
     cheap: (a, b) => a.total - b.total,
     name: (a, b) => a.name.localeCompare(b.name, 'fr'),
@@ -714,7 +716,7 @@ function renderFilters() {
     <div class="grid2">
       <label class="field"><span>Préfecture</span><select data-f="pref">${opt('', 'Toutes', f.pref)}${prefs.map(p => opt(p, `${p} ${prefJa(p)}`, f.pref)).join('')}</select></label>
       <label class="field"><span>Ville</span><select data-f="city">${opt('', 'Toutes', f.city)}${cities.map(c => opt(c, c, f.city)).join('')}</select></label>
-      <label class="field"><span>Temple / sanctuaire</span><select data-f="kind">${opt('', 'Tous', f.kind)}${Object.entries(KINDS).map(([k, v]) => opt(k, `${v.mark} ${v.label}`, f.kind)).join('')}</select></label>
+      <label class="field"><span>Temple / sanctuaire</span><select data-f="kind">${opt('', 'Tous', f.kind)}${Object.entries(KINDS).filter(([k]) => k !== 'autre').map(([k, v]) => opt(k, `${v.mark} ${v.label}`, f.kind)).join('')}</select></label>
       <label class="field"><span>Acheté</span><select data-f="item">${opt('', 'Tout', f.item)}${Object.entries(ITEMS).map(([k, v]) => opt(k, v.label, f.item)).join('')}</select></label>
       <label class="field"><span>Année</span><select data-f="year">${opt('', 'Toutes', f.year)}${yearsPresent().map(y => opt(y, y, f.year)).join('')}</select></label>
       <label class="field"><span>Note minimum</span><select data-f="rating">${opt('', 'Toutes', f.rating)}${[1, 2, 3, 4].map(n => opt(String(n), '★'.repeat(n) + ' et +', f.rating)).join('')}</select></label>
@@ -741,6 +743,7 @@ function renderPurchaseResults(temples) {
     recent: (a, b) => key(b).localeCompare(key(a)),
     old: (a, b) => (key(a) || '9999').localeCompare(key(b) || '9999'),
     rating: (a, b) => (byId[b.templeId].toat - byId[a.templeId].toat) || ((byId[b.templeId].rating || 0) - (byId[a.templeId].rating || 0)),
+    rating_asc: (a, b) => (byId[a.templeId].toat - byId[b.templeId].toat) || ((byId[a.templeId].rating || 0) - (byId[b.templeId].rating || 0)),
     spent: (a, b) => (Number(b.price) || 0) - (Number(a.price) || 0),
     cheap: (a, b) => (Number(a.price) || 0) - (Number(b.price) || 0),
     name: (a, b) => byId[a.templeId].name.localeCompare(byId[b.templeId].name, 'fr'),
@@ -975,19 +978,73 @@ function setupSortable(box, itemSel, onDone) {
 /* ---------- Onglet Carnets ---------- */
 function renderBooks() {
   const el = $('.view-books');
-  const bs = booksList();
+  const bs = shelfList();
   el.innerHTML = `<h1 class="title">Carnets</h1>
     ${bs.length ? `<div class="shelf">${bs.map(b => {
       const n = bookPages(b.id).length;
-      return `<a class="bk" href="#/book/${b.id}">
+      return `<div class="bk" data-id="${b.id}">
         <div class="bk-3d"><div class="bk-cover${b.photoIds?.[0] ? ' has-img' : ''}" ${b.photoIds?.[0] ? `data-bg="${b.photoIds[0]}"` : ''}>${b.photoIds?.[0] ? '' : '<span>御朱印帳</span>'}</div><div class="bk-pages"></div></div>
         <b>${esc(bookTemple(b)?.name || 'Carnet')}</b>
         <span class="muted small">${n} goshuin${n > 1 ? 's' : ''}</span>
-      </a>`;
+      </div>`;
     }).join('')}</div>`
     : `<div class="empty"><div class="empty-seal">御朱印帳</div><p>Aucun carnet.</p></div>`}
     <div class="spacer"></div>`;
   $$('[data-bg]', el).forEach(d => thumbURL(d.dataset.bg, 500).then(u => { if (u) d.style.backgroundImage = `url("${u}")`; }));
+  setupShelf($('.shelf', el));
+}
+
+// Toucher = ouvrir ; appui long = déplacer le carnet sur l'étagère
+function setupShelf(shelf) {
+  if (!shelf) return;
+  let hold = null;
+  shelf.addEventListener('contextmenu', e => e.preventDefault());
+  shelf.addEventListener('touchmove', e => { if (hold?.drag) e.preventDefault(); }, { passive: false });
+  shelf.addEventListener('pointerdown', e => {
+    const bk = e.target.closest('.bk');
+    if (!bk) return;
+    const st = { bk, x: e.clientX, y: e.clientY, drag: false, moved: false, id: e.pointerId };
+    st.timer = setTimeout(() => {
+      st.drag = true; bk.classList.add('lifted'); navigator.vibrate?.(15);
+      try { shelf.setPointerCapture(st.id); } catch {}
+    }, 380);
+    hold = st;
+  });
+  shelf.addEventListener('pointermove', e => {
+    if (!hold || e.pointerId !== hold.id) return;
+    const dx = e.clientX - hold.x, dy = e.clientY - hold.y;
+    if (!hold.drag) {
+      if (Math.hypot(dx, dy) > 8) { clearTimeout(hold.timer); hold.moved = true; }
+      return;
+    }
+    e.preventDefault();
+    hold.bk.style.transform = `translate(${dx}px, ${dy}px) scale(1.06)`;
+    const others = $$('.bk', shelf).filter(x => x !== hold.bk);
+    const over = others.find(x => { const r = x.getBoundingClientRect(); return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; });
+    if (over) {
+      const before = hold.bk.getBoundingClientRect();
+      const list = $$('.bk', shelf);
+      shelf.insertBefore(hold.bk, list.indexOf(over) > list.indexOf(hold.bk) ? over.nextSibling : over);
+      const after = hold.bk.getBoundingClientRect();
+      hold.x += after.left - before.left; hold.y += after.top - before.top;
+      hold.bk.style.transform = `translate(${e.clientX - hold.x}px, ${e.clientY - hold.y}px) scale(1.06)`;
+    }
+  }, { passive: false });
+  const end = async e => {
+    if (!hold || e.pointerId !== hold.id) return;
+    const st = hold; hold = null;
+    clearTimeout(st.timer);
+    if (st.drag) {
+      st.bk.classList.remove('lifted'); st.bk.style.transform = '';
+      for (const [n, el] of $$('.bk', shelf).entries()) {
+        const p = await db.get('purchases', el.dataset.id);
+        if (p && p.shelf !== n) { p.shelf = n; await db.put('purchases', p); }
+      }
+      await load();
+    } else if (!st.moved && e.type === 'pointerup') location.hash = `#/book/${st.bk.dataset.id}`;
+  };
+  shelf.addEventListener('pointerup', end);
+  shelf.addEventListener('pointercancel', end);
 }
 
 let bookView = null;
@@ -1193,7 +1250,7 @@ function templeForm(existing) {
       <label class="field"><span>Nom</span><input name="name" placeholder="Kiyomizu-dera" autocomplete="off"><div class="dup"></div></label>
       <label class="field"><span>Nom japonais</span><input name="nameJp" lang="ja" placeholder="清水寺" autocomplete="off"></label>
       <div class="field"><span>Type</span>
-        <div class="seg" data-kinds>${Object.entries(KINDS).map(([k, v]) => `<button type="button" data-kind="${k}"><b>${v.mark}</b> ${v.label} <small>${v.sub}</small></button>`).join('')}</div></div>
+        <div class="seg" data-kinds>${Object.entries(KINDS).filter(([k]) => k !== 'autre').map(([k, v]) => `<button type="button" data-kind="${k}"><b>${v.mark}</b> ${v.label} <small>${v.sub}</small></button>`).join('')}</div></div>
       <div class="grid2">
         <label class="field"><span>Préfecture</span><select name="prefecture"><option value="">—</option>${PREFECTURES.map(p => `<option value="${p.fr}">${p.fr} ${p.ja}</option>`).join('')}</select></label>
         <label class="field"><span>Ville</span><input name="city" placeholder="Kyōto" autocomplete="off"></label>

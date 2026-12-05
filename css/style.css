@@ -512,3 +512,10 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 .book-pick button.on { opacity: 1; transform: translateY(-3px); box-shadow: 0 0 0 3px var(--shu), 2px 6px 12px rgba(0, 0, 0, .3); }
 .book-pick button.none { background: var(--paper); border: 2px dashed var(--line); box-shadow: none; display: grid; place-items: center; font-size: 1.3rem; color: var(--ink-2); }
 .book-pick button.none.on { box-shadow: 0 0 0 3px var(--shu); }
+
+/* Étagère : appui long pour déplacer, sans menu « copier le lien » */
+.bk { cursor: pointer; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; touch-action: pan-y; transition: transform .12s; }
+.bk.lifted { position: relative; z-index: 5; transition: none; }
+.bk.lifted .bk-cover { box-shadow: 10px 16px 28px rgba(0, 0, 0, .35); }
+.shelf:has(.lifted) { touch-action: none; }
+img, a { -webkit-touch-callout: none; }
