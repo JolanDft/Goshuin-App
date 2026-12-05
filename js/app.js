@@ -48,7 +48,19 @@ function stars(n, action) {
       ? `<button type="button" class="star${i <= n ? ' on' : ''}" data-action="${action}" data-value="${i}" aria-label="${i} étoile${i > 1 ? 's' : ''}">★</button>`
       : `<i class="star${i <= n ? ' on' : ''}">★</i>`).join('') + '</span>';
 }
-const toatBadge = () => `<span class="toat" title="Temple of all time">✦ TOAT</span>`;
+const toatList = () => S.temples.filter(t => t.toat)
+  .sort((a, b) => (a.toatRank ?? 99) - (b.toatRank ?? 99) || (a.name || '').localeCompare(b.name || '', 'fr'));
+const toatBadge = t => {
+  const n = t ? toatList().findIndex(x => x.id === t.id) + 1 : 0;
+  return `<span class="toat" title="Temple of all time">✦ TOAT${n ? ' ' + n : ''}</span>`;
+};
+// Réécrit les rangs 1..n dans l'ordre donné
+async function saveToatOrder(ids) {
+  for (const [n, id] of ids.entries()) {
+    const t = await db.get('temples', id);
+    if (t && t.toatRank !== n + 1) { t.toatRank = n + 1; await db.put('temples', t); }
+  }
+}
 
 /* ---------- Données ---------- */
 async function load() {
@@ -534,7 +546,7 @@ function showPeek(id) {
     <a class="peek-card" href="#/temple/${t.id}">
       ${i.cover ? `<div class="cover"><img data-photo="${i.cover}" alt=""></div>` : `<div class="cover cover-empty k-${t.kind}">${kindMark(t.kind)}</div>`}
       <div class="peek-main">
-        <div class="peek-title"><b>${esc(t.name)}</b>${t.toat ? toatBadge() : ''}</div>
+        <div class="peek-title"><b>${esc(t.name)}</b>${t.toat ? toatBadge(t) : ''}</div>
         ${t.nameJp ? `<div class="jp">${esc(t.nameJp)}</div>` : ''}
         <div class="row">${stars(t.rating)}<span class="muted">${esc(place(t))}</span></div>
         <div class="row muted">${i.items.map(k => `<span class="item-tag">${ITEMS[k]?.icon || ''} ${ITEMS[k]?.short || k}</span>`).join('')} ${i.total ? `· ${yen(i.total)}` : ''}</div>
@@ -709,7 +721,7 @@ function renderResults() {
     <a class="card" href="#/temple/${t.id}">
       ${t.cover ? `<div class="cover"><img data-photo="${t.cover}" alt="" loading="lazy"></div>` : `<div class="cover cover-empty k-${t.kind}">${kindMark(t.kind)}</div>`}
       <div class="card-main">
-        <div class="card-title"><b>${esc(t.name)}</b>${t.toat ? toatBadge() : ''}</div>
+        <div class="card-title"><b>${esc(t.name)}</b>${t.toat ? toatBadge(t) : ''}</div>
         <div class="jp">${t.nameJp ? esc(t.nameJp) : '&nbsp;'}</div>
         <div class="muted small">${esc(place(t) || '—')}</div>
         <div class="row">${stars(t.rating)}${t.lastDate ? `<span class="muted small">${fmtShort(t.lastDate)}</span>` : ''}</div>
@@ -752,7 +764,7 @@ function renderDetail() {
          ${t.photoCredit ? `<a class="credit" href="${esc(t.photoCredit.url)}" target="_blank" rel="noopener">Photo : ${esc(t.photoCredit.author || 'auteur inconnu')}${t.photoCredit.license ? ` · ${esc(t.photoCredit.license)}` : ''} · Wikimedia Commons</a>` : ''}`
       : `<label class="hero-empty k-${t.kind}"><span>${k.mark}</span><small>＋ Ajouter une photo du temple</small><input type="file" accept="image/*" hidden data-hero-file></label>`}
     <div class="detail-head">
-      <div class="badges"><span class="kind-badge k-${t.kind}">${k.mark} ${k.label} ${k.sub}</span>${t.toat ? toatBadge() : ''}</div>
+      <div class="badges"><span class="kind-badge k-${t.kind}">${k.mark} ${k.label} ${k.sub}</span>${t.toat ? toatBadge(t) : ''}</div>
       <h1>${esc(t.name)}</h1>
       ${t.nameJp ? `<div class="jp big">${esc(t.nameJp)}</div>` : ''}
       <div class="muted">${esc([sameCity(t) ? '' : t.city, t.prefecture ? `${t.prefecture} ${prefJa(t.prefecture)}` : ''].filter(Boolean).join(' · ') || 'Lieu non renseigné')}</div>
@@ -767,15 +779,18 @@ function renderDetail() {
     <h2 class="section-title">Achats</h2>
     <div class="purchases">
       ${sortForDetail(i.ps).map(p => `
-        <div class="purchase">
-          <div class="p-head">
-            <span class="p-icon">${ITEMS[p.item]?.icon || '他'}</span>
-            <div class="p-main"><b>${ITEMS[p.item]?.label || 'Autre'}</b>${p.note ? `<div class="muted small">${esc(p.note)}</div>` : ''}
-              <div class="muted small">${fmtDate(p.date)}</div></div>
-            <div class="p-price">${yen(p.price)}</div>
-            <button class="icon-btn small" data-action="edit-purchase" data-id="${p.id}" aria-label="Modifier l'achat"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button>
+        <div class="purchase${(p.photoIds || []).length ? ' has-photo' : ''}">
+          ${(p.photoIds || []).length ? `<button class="p-cover" data-action="view" data-ids="${p.photoIds.join(',')}" data-n="0"><img data-photo="${p.photoIds[0]}" alt=""></button>` : ''}
+          <div class="p-body">
+            <div class="p-top">
+              <span class="p-type"><i>${ITEMS[p.item]?.icon || '他'}</i>${ITEMS[p.item]?.label || 'Autre'}</span>
+              <button class="icon-btn small" data-action="edit-purchase" data-id="${p.id}" aria-label="Modifier l'achat"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button>
+            </div>
+            ${p.note ? `<div class="p-note">${esc(p.note)}</div>` : ''}
+            <div class="p-date">${p.date ? fmtDate(p.date) : 'Date inconnue'}</div>
+            ${p.price !== '' && p.price != null ? `<div class="p-price">${yen(p.price)}</div>` : ''}
+            ${(p.photoIds || []).length > 1 ? `<div class="p-more">${p.photoIds.slice(1).map((id, n) => `<button class="thumb" data-action="view" data-ids="${p.photoIds.join(',')}" data-n="${n + 1}"><img data-photo="${id}" alt=""></button>`).join('')}</div>` : ''}
           </div>
-          ${(p.photoIds || []).length ? `<div class="p-photos">${p.photoIds.map((id, n) => `<button class="thumb" data-action="view" data-ids="${p.photoIds.join(',')}" data-n="${n}"><img data-photo="${id}" alt=""></button>`).join('')}</div>` : ''}
         </div>`).join('') || '<p class="muted pad-s">Aucun achat enregistré.</p>'}
     </div>
     <button class="btn primary wide" data-action="add-purchase">＋ Ajouter un achat</button>
@@ -791,7 +806,7 @@ async function renderCollection() {
   const goshuins = S.purchases.filter(p => p.item === 'ecrit' || p.item === 'imprime').length;
   const carnets = S.purchases.filter(p => p.item === 'goshuincho').length;
   const prefs = new Set(S.temples.map(t => t.prefecture).filter(Boolean));
-  const toats = S.temples.filter(t => t.toat);
+  const toats = toatList();
   const last = +localStorage.getItem('lastExport') || 0;
   const days = last ? Math.floor((Date.now() - last) / 864e5) : null;
   let usage = '';
@@ -823,9 +838,8 @@ async function renderCollection() {
     </div>
 
     <h2 class="section-title">Temples of all time <small>${toats.length} / ${TOAT_MAX}</small></h2>
-    <div class="toat-slots">${Array.from({ length: TOAT_MAX }, (_, n) => toats[n]
-      ? `<a class="toat-slot on" href="#/temple/${toats[n].id}"><span>${n + 1}</span>${esc(toats[n].name)}</a>`
-      : `<div class="toat-slot"><span>${n + 1}</span><i class="muted">Libre</i></div>`).join('')}</div>
+    ${toats.length > 1 ? '<p class="muted small toat-help">Fais glisser ☰ pour changer l\'ordre.</p>' : ''}
+    <div class="toat-slots">${toats.map((t, n) => `<div class="toat-slot on" data-id="${t.id}"><span class="rank">${n + 1}</span><a href="#/temple/${t.id}">${esc(t.name)}</a><span class="grip" aria-label="Déplacer">☰</span></div>`).join('')}${Array.from({ length: TOAT_MAX - toats.length }, (_, n) => `<div class="toat-slot"><span class="rank">${toats.length + n + 1}</span><i class="muted">Libre</i></div>`).join('')}</div>
 
     <h2 class="section-title">Sauvegarde</h2>
     <div class="panel">
@@ -842,6 +856,52 @@ async function renderCollection() {
     <p class="muted small center">Carte © OpenFreeMap · OpenMapTiles · OpenStreetMap · Goshuin v4</p>
     <div class="spacer"></div>`;
   setupPrefMap($('.pref-map', el));
+  setupToatSort($('.toat-slots', el));
+}
+
+/* ---------- Classement des TOAT (glisser-déposer) ---------- */
+function setupToatSort(box) {
+  if (!box) return;
+  box.addEventListener('pointerdown', e => {
+    const grip = e.target.closest('.grip');
+    if (!grip) return;
+    e.preventDefault();
+    const item = grip.closest('.toat-slot');
+    const items = () => $$('.toat-slot.on', box);
+    let y0 = e.clientY;
+    item.classList.add('dragging');
+    // On déplace les voisins (jamais l'élément tenu) pour ne pas perdre le doigt
+    const move = ev => {
+      ev.preventDefault();
+      item.style.transform = `translateY(${ev.clientY - y0}px)`;
+      const list = items(), i = list.indexOf(item);
+      const r = item.getBoundingClientRect(), mid = r.top + r.height / 2;
+      const prev = list[i - 1], next = list[i + 1];
+      if (prev && mid < prev.getBoundingClientRect().top + prev.offsetHeight / 2) {
+        const h = item.getBoundingClientRect().top;
+        box.insertBefore(prev, item.nextSibling);
+        y0 += item.getBoundingClientRect().top - h;
+      } else if (next && mid > next.getBoundingClientRect().top + next.offsetHeight / 2) {
+        const h = item.getBoundingClientRect().top;
+        box.insertBefore(next, item);
+        y0 += item.getBoundingClientRect().top - h;
+      } else return;
+      item.style.transform = `translateY(${ev.clientY - y0}px)`;
+      items().forEach((x, n) => { $('.rank', x).textContent = n + 1; });
+    };
+    const up = async () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      item.classList.remove('dragging');
+      item.style.transform = '';
+      await saveToatOrder(items().map(x => x.dataset.id));
+      await load();
+    };
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  });
 }
 
 /* ---------- Carte des préfectures (Collection) ---------- */
@@ -962,7 +1022,8 @@ function setupPrefMap(box) {
 function templeForm(existing) {
   const isNew = !existing;
   const t = existing ? { ...existing } : { id: db.uid(), kind: 'tera', rating: 0, toat: false, createdAt: Date.now() };
-  const toatUsed = S.temples.filter(x => x.toat && x.id !== t.id).length;
+  const toatOthers = toatList().filter(x => x.id !== t.id);
+  const toatUsed = toatOthers.length;
   const toatFull = toatUsed >= TOAT_MAX && !t.toat;
   const sh = openSheet(`
     <header class="sheet-head"><button class="icon-btn" data-close aria-label="Fermer">✕</button>
@@ -986,10 +1047,12 @@ function templeForm(existing) {
         <label class="field"><span>Ville</span><input name="city" placeholder="Kyōto" autocomplete="off"></label>
       </div>
       <div class="field"><span>Note</span><div class="rate-line" data-rating></div></div>
-      <label class="toat-row${toatFull ? ' disabled' : ''}">
-        <input type="checkbox" name="toat"${toatFull ? ' disabled' : ''}>
-        <span>${toatBadge()} <b>Temple of all time</b><br><small class="muted">${toatFull ? `Les ${TOAT_MAX} places sont prises : retire la mention d'un autre temple d'abord.` : `${toatUsed} / ${TOAT_MAX} déjà attribuées`}</small></span>
-      </label>
+      <div class="toat-row">
+        <label class="toat-check"><input type="checkbox" name="toat">
+          <span>${toatBadge()} <b>Temple of all time</b><br><small class="muted">${toatFull ? `Les ${TOAT_MAX} places sont prises : choisis lequel il remplace.` : `${toatUsed} / ${TOAT_MAX} déjà attribuées`}</small></span></label>
+        ${toatFull ? `<label class="field toat-replace" hidden><span>À la place de</span><select name="toatReplace">
+          <option value="">Choisir un temple…</option>${toatOthers.map((x, n) => `<option value="${x.id}">${n + 1}. ${esc(x.name)}</option>`).join('')}</select></label>` : ''}
+      </div>
       <label class="field"><span>Commentaire</span><textarea name="comment" rows="4" placeholder="Souvenirs, accueil, anecdote…"></textarea></label>
       ${isNew ? '' : '<button type="button" class="btn danger-ghost wide" data-delete>Supprimer ce temple</button>'}
     </form>`, 'full');
@@ -1002,6 +1065,8 @@ function templeForm(existing) {
   F('city').value = t.city || '';
   F('comment').value = t.comment || '';
   F('toat').checked = !!t.toat;
+  const syncToat = () => { const r = $('.toat-replace', sh); if (r) r.hidden = !F('toat').checked; };
+  F('toat').addEventListener('change', syncToat);
 
   const paintKind = () => $$('[data-kind]', sh).forEach(b => b.classList.toggle('on', b.dataset.kind === t.kind));
   const paintRating = () => {
@@ -1143,8 +1208,17 @@ function templeForm(existing) {
     t.prefecture = F('prefecture').value;
     t.city = F('city').value.trim();
     t.comment = F('comment').value.trim();
+    const wasToat = !!existing?.toat;
     t.toat = F('toat').checked;
-    if (t.toat && S.temples.filter(x => x.toat && x.id !== t.id).length >= TOAT_MAX) { toast(`Maximum ${TOAT_MAX} TOAT`); return; }
+    let replaced = null;
+    if (t.toat && !wasToat) {
+      if (toatOthers.length >= TOAT_MAX) {
+        replaced = toatOthers.find(x => x.id === F('toatReplace')?.value);
+        if (!replaced) { toast('Choisis le temple que ce TOAT remplace'); F('toatReplace')?.focus(); return; }
+        t.toatRank = replaced.toatRank ?? toatOthers.indexOf(replaced) + 1;
+      } else t.toatRank = toatOthers.length + 1;
+    }
+    if (!t.toat) delete t.toatRank;
     if (photo.mode === 'new') {
       if (t.photoId) { await db.del('photos', t.photoId); urlCache.delete(t.photoId); }
       t.photoId = db.uid();
@@ -1157,6 +1231,15 @@ function templeForm(existing) {
     }
     t.updatedAt = Date.now();
     await db.put('temples', t);
+    if (replaced) {
+      const r = await db.get('temples', replaced.id);
+      if (r) { r.toat = false; delete r.toatRank; await db.put('temples', r); }
+    }
+    if (t.toat !== wasToat || replaced) {
+      await load();
+      const order = toatList().map(x => x.id);
+      await saveToatOrder(order);
+    }
     navigator.storage?.persist?.().catch(() => {});
     await load();
     await closeSheet();
