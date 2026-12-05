@@ -1,5 +1,5 @@
 // Service worker : l'app fonctionne hors connexion après la première ouverture.
-const VERSION = 'goshuin-v16';
+const VERSION = 'goshuin-v17';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/data.js', 'js/japan-map.js', 'js/editor.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -8,8 +8,8 @@ const LEAFLET = [
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
 ];
-const TILES = 'goshuin-tiles';
-const MAX_TILES = 3000;
+const TILES = 'goshuin-tiles-v2';   // l'ancien cache (avec des réponses « opaques » très lourdes) est supprimé
+const MAX_TILES = 1500;
 
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
@@ -45,7 +45,7 @@ self.addEventListener('fetch', e => {
       const c = await caches.open(TILES);
       try {
         const r = await fetch(e.request);
-        if (r.ok || r.type === 'opaque') e.waitUntil(c.put(e.request, r.clone()).then(trimTiles).catch(() => {}));
+        if (r.ok) e.waitUntil(c.put(e.request, r.clone()).then(trimTiles).catch(() => {}));
         return r;
       } catch {
         return (await c.match(e.request)) || Response.error();

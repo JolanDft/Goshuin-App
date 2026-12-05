@@ -673,7 +673,7 @@ function renderPurchaseResults(temples) {
     const ph = (p.photoIds || [])[0];
     return `<a class="shot" href="#/temple/${t.id}">
       ${ph ? `<div class="shot-img"><img data-photo="${ph}" alt="" loading="lazy"></div>` : `<div class="shot-img shot-empty k-${t.kind}">${ITEMS[p.item]?.icon || ''}</div>`}
-      <div class="shot-info"><b>${esc(t.name)}</b>${p.note ? `<small>${esc(p.note)}</small>` : ''}
+      <div class="shot-info"><b>${esc(t.name)}</b>
         <span class="muted small">${p.date ? fmtShort(p.date) : 'Date inconnue'}${p.price !== '' && p.price != null ? ` · ${yen(p.price)}` : ''}</span></div>
     </a>`;
   }).join('');
@@ -710,7 +710,7 @@ function renderResults() {
       ${t.cover ? `<div class="cover"><img data-photo="${t.cover}" alt="" loading="lazy"></div>` : `<div class="cover cover-empty k-${t.kind}">${kindMark(t.kind)}</div>`}
       <div class="card-main">
         <div class="card-title"><b>${esc(t.name)}</b>${t.toat ? toatBadge() : ''}</div>
-        ${t.nameJp ? `<div class="jp">${esc(t.nameJp)}</div>` : ''}
+        <div class="jp">${t.nameJp ? esc(t.nameJp) : '&nbsp;'}</div>
         <div class="muted small">${esc(place(t) || '—')}</div>
         <div class="row">${stars(t.rating)}${t.lastDate ? `<span class="muted small">${fmtShort(t.lastDate)}</span>` : ''}</div>
         <div class="row tags">${t.items.map(k => `<span class="item-tag">${ITEMS[k]?.icon || ''} ${ITEMS[k]?.short || k}</span>`).join('')}${t.total ? `<span class="price">${yen(t.total)}</span>` : ''}</div>
@@ -796,8 +796,9 @@ async function renderCollection() {
   const days = last ? Math.floor((Date.now() - last) / 864e5) : null;
   let usage = '';
   try {
-    const est = await navigator.storage?.estimate?.();
-    if (est?.usage) usage = `${(est.usage / 1048576).toFixed(1)} Mo utilisés sur ce téléphone`;
+    const photos = await db.getAll('photos');
+    const bytes = photos.reduce((s, p) => s + (p.blob?.size || 0), 0) + JSON.stringify([S.temples, S.purchases]).length;
+    usage = `Tes données : ${(bytes / 1048576).toFixed(1)} Mo (${photos.length} photo${photos.length > 1 ? 's' : ''})`;
   } catch {}
   const persisted = await navigator.storage?.persisted?.().catch(() => false);
   el.innerHTML = `
@@ -817,6 +818,7 @@ async function renderCollection() {
         ${PREFECTURES.map((p, n) => `<path class="pref${prefs.has(p.fr) ? ' on' : ''}" data-pref="${esc(p.fr)}" d="${PREF_PATHS[n + 1]}"><title>${esc(p.fr)} ${p.ja}</title></path>`).join('')}
       </svg>
       <div class="pref-tip" hidden></div>
+      <div class="pref-zoom"><button type="button" data-z="in" aria-label="Zoomer">＋</button><button type="button" data-z="out" aria-label="Dézoomer">－</button><button type="button" data-z="reset" aria-label="Recentrer">⟲</button></div>
       <p class="muted small credit">Fond de carte : 地球地図日本 (Global Map Japan, GSI)</p>
     </div>
 
@@ -839,6 +841,121 @@ async function renderCollection() {
     <button class="btn danger-ghost wide" data-action="wipe">Effacer toute ma collection</button>
     <p class="muted small center">Carte © OpenFreeMap · OpenMapTiles · OpenStreetMap · Goshuin v4</p>
     <div class="spacer"></div>`;
+  setupPrefMap($('.pref-map', el));
+}
+
+/* ---------- Carte des préfectures (Collection) ---------- */
+function setupPrefMap(box) {
+  if (!box) return;
+  const svg = $('svg', box), tip = $('.pref-tip', box);
+  const [, , BW, BH] = JAPAN_VIEWBOX.split(' ').map(Number);
+  let vb = { x: 0, y: 0, w: BW, h: BH }, sel = null;
+  const setVB = () => {
+    vb.w = Math.min(BW, Math.max(BW / 8, vb.w)); vb.h = vb.w * BH / BW;
+    vb.x = Math.min(Math.max(vb.x, 0), BW - vb.w); vb.y = Math.min(Math.max(vb.y, 0), BH - vb.h);
+    svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+    if (sel) placeTip(sel);
+  };
+  const rect = () => svg.getBoundingClientRect();
+  const zoomAt = (f, cx, cy) => {
+    const r = rect();
+    const px = vb.x + (cx - r.left) / r.width * vb.w, py = vb.y + (cy - r.top) / r.height * vb.h;
+    vb.w = Math.min(BW, Math.max(BW / 8, vb.w / f)); vb.h = vb.w * BH / BW;
+    vb.x = px - (cx - r.left) / r.width * vb.w; vb.y = py - (cy - r.top) / r.height * vb.h;
+    setVB();
+  };
+  const tipText = (name, selected) => {
+    const ts = S.temples.filter(t => t.prefecture === name);
+    const n = S.purchases.filter(p => ts.some(t => t.id === p.templeId)).length;
+    return `<b>${esc(name)}</b> ${prefJa(name)}${ts.length ? `<br><small>${ts.length} lieu${ts.length > 1 ? 'x' : ''} · ${n} achat${n > 1 ? 's' : ''}</small>` : ''}${selected ? '<br><small class="tip-go">Touche encore pour voir sur la carte ›</small>' : ''}`;
+  };
+  const placeTip = path => {
+    const r = path.getBoundingClientRect(), b = box.getBoundingClientRect();
+    tip.style.left = `${Math.min(Math.max(r.left + r.width / 2 - b.left, 90), b.width - 90)}px`;
+    tip.style.top = `${Math.max(r.top - b.top, 40)}px`;
+  };
+  const select = path => {
+    $$('path.sel', svg).forEach(x => x.classList.remove('sel'));
+    sel = path;
+    if (!path) { tip.hidden = true; return; }
+    path.classList.add('sel');
+    path.parentNode.appendChild(path);   // au premier plan, pour voir son contour
+    tip.innerHTML = tipText(path.dataset.pref, true);
+    tip.hidden = false;
+    placeTip(path);
+  };
+  const tap = path => {
+    if (!path) return select(null);
+    if (path === sel) {
+      S.focusPref = path.dataset.pref;
+      S.mapKind = 'all';
+      $$('#map-kind button').forEach(x => x.classList.toggle('on', x.dataset.kind === 'all'));
+      location.hash = '#/map';
+    } else select(path);
+  };
+  // Souris : le nom s'affiche au survol tant que rien n'est sélectionné
+  svg.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || e.buttons || sel) return;
+    const path = e.target.closest('path.pref');
+    $$('path.hover', svg).forEach(x => x.classList.remove('hover'));
+    if (!path) { tip.hidden = true; return; }
+    path.classList.add('hover');
+    tip.innerHTML = tipText(path.dataset.pref, false);
+    tip.hidden = false;
+    placeTip(path);
+  });
+  svg.addEventListener('pointerleave', e => {
+    if (e.pointerType === 'mouse' && !sel) { tip.hidden = true; $$('path.hover', svg).forEach(x => x.classList.remove('hover')); }
+  });
+  svg.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX, e.clientY); }, { passive: false });
+  // Doigts / souris : toucher, glisser, pincer
+  const pts = new Map();
+  let down = null, pinchD = 0;
+  svg.addEventListener('pointerdown', e => {
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) down = { x: e.clientX, y: e.clientY, path: e.target.closest('path.pref'), moved: false, vx: vb.x, vy: vb.y };
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); if (down) down.moved = true; }
+    svg.setPointerCapture(e.pointerId);
+  });
+  svg.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size >= 2) {
+      const [a, b] = [...pts.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinchD) zoomAt(d / pinchD, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      pinchD = d;
+    } else if (down) {
+      const dx = e.clientX - down.x, dy = e.clientY - down.y;
+      if (Math.hypot(dx, dy) > 6) down.moved = true;
+      if (down.moved && vb.w < BW) {
+        const r = rect();
+        vb.x = down.vx - dx / r.width * vb.w; vb.y = down.vy - dy / r.height * vb.h;
+        setVB();
+      }
+    }
+  });
+  const up = e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinchD = 0;
+    if (pts.size === 0) {
+      if (down && !down.moved) tap(down.path);
+      down = null;
+    } else if (pts.size === 1) {
+      const [p] = [...pts.values()];
+      down = { x: p.x, y: p.y, path: null, moved: true, vx: vb.x, vy: vb.y };
+    }
+  };
+  svg.addEventListener('pointerup', up);
+  svg.addEventListener('pointercancel', up);
+  $('.pref-zoom', box).addEventListener('click', e => {
+    const z = e.target.closest('[data-z]')?.dataset.z;
+    const r = rect();
+    if (z === 'in') zoomAt(1.6, r.left + r.width / 2, r.top + r.height / 2);
+    else if (z === 'out') zoomAt(1 / 1.6, r.left + r.width / 2, r.top + r.height / 2);
+    else if (z === 'reset') { vb = { x: 0, y: 0, w: BW, h: BH }; setVB(); select(null); }
+  });
 }
 
 /* ---------- Formulaire temple ---------- */
@@ -1253,7 +1370,7 @@ function render() {
 
 /* ---------- Événements globaux ---------- */
 function blockPageZoom() {
-  const own = t => t.closest?.('#map, .picker-map, .viewer, .ed-stage');
+  const own = t => t.closest?.('#map, .picker-map, .viewer, .ed-stage, .pref-map');
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault(), { passive: false }));
   document.addEventListener('touchmove', e => { if (e.touches.length > 1 && !own(e.target)) e.preventDefault(); }, { passive: false });
   // le double-tap est déjà neutralisé par « touch-action: manipulation » (CSS)
@@ -1332,39 +1449,6 @@ function bind() {
       if (!ok) return;
       await db.clearAll(); urlCache.clear(); await load(); fitted = false;
       toast('Collection effacée'); render();
-    }
-  });
-
-  const prefTip = e => {
-    const path = e.target.closest?.('.pref-map path.pref');
-    const box = e.target.closest?.('.pref-map');
-    if (!box) return;
-    const tip = $('.pref-tip', box);
-    if (!path) { if (e.type !== 'pointermove') tip.hidden = true; return; }
-    const name = path.dataset.pref;
-    const ts = S.temples.filter(t => t.prefecture === name);
-    const n = S.purchases.filter(p => ts.some(t => t.id === p.templeId)).length;
-    tip.innerHTML = `<b>${esc(name)}</b> ${prefJa(name)}${ts.length ? `<br><small>${ts.length} lieu${ts.length > 1 ? 'x' : ''} · ${n} achat${n > 1 ? 's' : ''}</small>` : ''}`;
-    const r = box.getBoundingClientRect();
-    tip.style.left = `${Math.min(Math.max(e.clientX - r.left, 70), r.width - 70)}px`;
-    tip.style.top = `${e.clientY - r.top - 12}px`;
-    tip.hidden = false;
-    $$('.pref-map path.hover').forEach(x => x.classList.remove('hover'));
-    path.classList.add('hover');
-  };
-  document.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') prefTip(e); });
-  document.addEventListener('click', e => {
-    const path = e.target.closest?.('.pref-map path.pref');
-    if (!path) return;
-    S.focusPref = path.dataset.pref;
-    S.mapKind = 'all';
-    $$('#map-kind button').forEach(x => x.classList.toggle('on', x.dataset.kind === 'all'));
-    location.hash = '#/map';
-  });
-  document.addEventListener('mouseout', e => {
-    if (e.target.closest?.('.pref-map svg') && !e.relatedTarget?.closest?.('.pref-map svg')) {
-      const tip = $('.pref-tip'); if (tip) tip.hidden = true;
-      $$('.pref-map path.hover').forEach(x => x.classList.remove('hover'));
     }
   });
 

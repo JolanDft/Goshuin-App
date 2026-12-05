@@ -185,11 +185,12 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 .list-mode button.on { color: var(--shu); }
 .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; padding-top: 6px; }
 .shot { display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; text-decoration: none; color: var(--ink); }
-.shot-img { aspect-ratio: 3 / 4; background: var(--line); }
-.shot-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shot-img { position: relative; aspect-ratio: 3 / 4; background: var(--line); overflow: hidden; min-height: 0; }
+.shot-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .shot-empty { display: grid; place-items: center; font-family: var(--serif); font-size: 2.4rem; color: #fff; background: var(--sumi); }
 .shot-empty.k-jinja { background: var(--shu); }
-.shot-info { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.shot-info { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; height: 58px; box-sizing: border-box; }
+.shot-info span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shot-info b { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shot-info small { font-size: .75rem; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cards { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
@@ -197,6 +198,10 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 .card:active { background: #fbf6ec; }
 .card .cover { width: 92px; height: 92px; flex: none; }
 .card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.card-main > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-main .row { flex-wrap: nowrap; }
+.card { height: 124px; box-sizing: border-box; }
+.card .cover { height: 102px; width: 92px; }
 .card-title { display: flex; gap: 6px; align-items: center; }
 .card-title b { font-size: 1.02rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tags { margin-top: 2px; }
@@ -263,12 +268,18 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 .stats b { font-size: 1.4rem; font-family: var(--serif); }
 .pref-map { position: relative; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .pref-map svg { width: 100%; height: auto; display: block; }
-.pref-map path.pref { fill: #fff; stroke: #b9b0a3; stroke-width: .7; stroke-linejoin: round; transition: fill .15s; cursor: pointer; }
+.pref-map svg { touch-action: none; cursor: grab; }
+.pref-map path.pref { fill: #fff; stroke: #b9b0a3; stroke-width: .7; stroke-linejoin: round; transition: fill .15s; cursor: pointer; vector-effect: non-scaling-stroke; }
+.pref-map path.pref.sel { stroke: var(--ink); stroke-width: 2; fill: #e9e3d6; }
+.pref-map path.pref.on.sel { fill: var(--shu-dark); }
+.pref-tip .tip-go { color: #f2c14e; opacity: 1; }
+.pref-zoom { display: flex; gap: 6px; margin-top: 8px; }
+.pref-zoom button { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); font-size: 1.05rem; color: var(--ink); cursor: pointer; }
 .pref-map path.pref.on { fill: var(--shu); stroke: #fff; }
 .pref-map path.pref.hover { fill: #e9e3d6; }
 .pref-map path.pref.on.hover { fill: var(--shu-dark); }
-.pref-map path.inset { fill: none; stroke: #d6cdbf; stroke-dasharray: 4 3; }
-.pref-score { position: absolute; right: 14px; bottom: 34px; text-align: right; display: flex; flex-direction: column; }
+.pref-map path.inset { fill: none; stroke: #d6cdbf; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+.pref-score { position: absolute; right: 14px; bottom: 78px; text-align: right; display: flex; flex-direction: column; }
 .pref-score b { font-family: var(--serif); font-size: 2.2rem; line-height: 1; color: var(--shu); }
 .pref-score b small { font-size: 1rem; color: var(--ink-2); }
 .pref-score span { font-size: .8rem; color: var(--ink-2); font-weight: 600; }
