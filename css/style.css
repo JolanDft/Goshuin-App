@@ -450,3 +450,44 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 .org-txt b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .org-item .grip { padding: 4px 6px; font-size: 1.2rem; color: #a8925a; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .org-item.dragging { position: relative; z-index: 5; box-shadow: 0 8px 20px rgba(0, 0, 0, .2); }
+
+/* ---------- Épingles avec photo ---------- */
+.pin-wrap { width: 46px; height: 56px; position: relative; cursor: pointer; }
+.pin-wrap .pin { position: absolute; left: 3px; top: 0; width: 40px; height: 40px; margin: 0; transform: none; border-radius: 50%; overflow: hidden;
+  display: grid; place-items: center; background: var(--sumi); border: 3px solid var(--sumi); box-shadow: 0 3px 8px rgba(0, 0, 0, .35); }
+.pin-wrap .pin span { transform: none; }
+.pin-wrap .pin img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pin-wrap::after { content: ""; position: absolute; left: 50%; top: 39px; margin-left: -7px; border: 7px solid transparent; border-top: 11px solid var(--sumi); }
+.pin-wrap.k-jinja .pin { background: var(--shu); border-color: var(--shu); }
+.pin-wrap.k-jinja::after { border-top-color: var(--shu); }
+.pin-wrap.k-autre .pin { background: #8a6d3b; border-color: #8a6d3b; }
+.pin-wrap.k-autre::after { border-top-color: #8a6d3b; }
+.pin-wrap.is-toat { z-index: 2; }
+.pin-wrap.is-toat .pin { border-color: #e2b93b; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #c9a227, 0 4px 12px rgba(0, 0, 0, .4); }
+.pin-wrap.is-toat::after { border-top-color: #c9a227; }
+.pin-dot { display: none; }
+.pin-wrap.as-dot { width: 14px; height: 14px; }
+.pin-wrap.as-dot .pin, .pin-wrap.as-dot::after { display: none; }
+.pin-wrap.as-dot .pin-dot { display: block; position: absolute; inset: 0; border-radius: 50%; background: var(--sumi); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .4); }
+.pin-wrap.as-dot.k-jinja .pin-dot { background: var(--shu); }
+.pin-wrap.as-dot.k-autre .pin-dot { background: #8a6d3b; }
+
+/* ---------- Liste : TOAT et pastilles ---------- */
+.card.is-toat { border: 2px solid #d4ab3a; background: linear-gradient(135deg, #fffaf0 0%, #fbf1d6 100%);
+  box-shadow: 0 0 0 3px rgba(212, 171, 58, .18), 0 4px 14px rgba(160, 120, 20, .15); }
+.tags { flex-wrap: nowrap; gap: 6px; }
+.mini-tags { display: flex; gap: 4px; min-width: 0; overflow: hidden; }
+.chip-mini { display: inline-flex; align-items: center; gap: 2px; font-size: .78rem; font-weight: 700; padding: 1px 7px 1px 3px; border-radius: 999px; background: var(--washi); border: 1px solid var(--line); white-space: nowrap; }
+.chip-mini i { font-style: normal; font-family: var(--serif); width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--shu-soft); color: var(--shu-dark); font-size: .72rem; }
+.tags .price { flex: none; margin-left: auto; }
+
+/* ---------- Carnet 3D : version légère pour iPhone ---------- */
+.acc { transform: none; }
+.acc-panel { will-change: auto; }
+.acc-panel::after { display: none; }
+.acc-face { box-shadow: inset 0 0 0 1px rgba(80, 60, 30, .14); }
+.acc-floor { position: absolute; left: 10%; right: 10%; top: 50%; height: 40px; margin-top: 30%; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(60, 40, 20, .22), rgba(60, 40, 20, 0) 70%); pointer-events: none; }
+
+/* Safari : forcer le découpage de la scène 3D et garder l'en-tête au-dessus */
+.book-top { position: relative; z-index: 10; }
+.book-stage { -webkit-mask-image: -webkit-radial-gradient(white, black); isolation: isolate; }

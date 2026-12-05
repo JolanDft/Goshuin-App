@@ -51,6 +51,11 @@ function stars(n, action) {
 }
 const toatList = () => S.temples.filter(t => t.toat)
   .sort((a, b) => (a.toatRank ?? 99) - (b.toatRank ?? 99) || (a.name || '').localeCompare(b.name || '', 'fr'));
+// Pastilles compactes : 帳1 印2 筆3
+const itemChips = ps => ['goshuincho', 'imprime', 'ecrit', 'autre'].map(k => {
+  const n = ps.filter(p => p.item === k).length;
+  return n ? `<span class="chip-mini" title="${ITEMS[k].label}"><i>${ITEMS[k].icon}</i>${n}</span>` : '';
+}).join('');
 const toatBadge = t => {
   const n = t ? toatList().findIndex(x => x.id === t.id) + 1 : 0;
   return `<span class="toat" title="Temple of all time">✦ TOAT${n ? ' ' + n : ''}</span>`;
@@ -141,6 +146,25 @@ async function photoURL(id) {
   urlCache.set(id, u);
   return u;
 }
+const thumbCache = new Map();
+function thumbURL(id, max) {
+  const key = id + '@' + max;
+  if (!thumbCache.has(key)) thumbCache.set(key, (async () => {
+    const p = await db.get('photos', id);
+    if (!p) return '';
+    try {
+      const bmp = await createImageBitmap(p.blob);
+      const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+      return URL.createObjectURL(b);
+    } catch { return photoURL(id); }
+  })());
+  return thumbCache.get(key);
+}
+
 function hydratePhotos(root) {
   $$('img[data-photo]', root).forEach(async img => {
     if (img.src) return;
@@ -519,11 +543,23 @@ function createMap(el, opts = {}) {
   return m;
 }
 
+// Zoom à partir duquel l'épingle complète s'affiche (sinon un simple point)
+const pinZoom = t => t.toat || (t.rating || 0) >= 3 ? 0 : (t.rating || 0) === 2 ? 9 : 11;
+
 function pinEl(t) {
   const d = document.createElement('div');
-  d.className = 'pin-wrap';
-  d.innerHTML = `<div class="pin pin-${t.kind || 'tera'}${t.toat ? ' pin-toat' : ''}"><span>${kindMark(t.kind)}</span></div>`;
+  d.className = `pin-wrap k-${t.kind || 'tera'}${t.toat ? ' is-toat' : ''}`;
+  d.innerHTML = `<div class="pin"><span>${kindMark(t.kind)}</span></div><i class="pin-dot"></i>`;
+  if (t.photoId) thumbURL(t.photoId, 160).then(u => {
+    if (u) $('.pin', d).innerHTML = `<img src="${u}" alt="">`;
+  });
   return d;
+}
+
+function updatePinModes() {
+  if (!map) return;
+  const z = map.getZoom();
+  markerObjs.forEach(mk => mk.getElement().classList.toggle('as-dot', z < +mk.getElement().dataset.minz));
 }
 
 function mapTemples() {
@@ -555,6 +591,7 @@ function renderMap() {
   if (!map) {
     map = createMap('map');
     map.on('click', () => { if (Date.now() - lastPinTap > 400) hidePeek(); });
+    map.on('zoom', updatePinModes);
   }
   requestAnimationFrame(() => map.resize());
   markerObjs.forEach(mk => mk.remove());
@@ -562,9 +599,11 @@ function renderMap() {
   markerObjs = ts.sort((a, b) => (a.toat ? 1 : 0) - (b.toat ? 1 : 0)).map(t => {
     const el = pinEl(t);
     el.title = t.name;
+    el.dataset.minz = pinZoom(t);
     el.addEventListener('click', e => { e.stopPropagation(); lastPinTap = Date.now(); showPeek(t.id); });
     return new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([t.lng, t.lat]).addTo(map);
   });
+  updatePinModes();
   const noPos = S.temples.filter(t => !hasLL(t)).length;
   if (!S.temples.length) {
     empty.hidden = false;
@@ -598,7 +637,7 @@ function showPeek(id) {
         <div class="peek-title"><b>${esc(t.name)}</b>${t.toat ? toatBadge(t) : ''}</div>
         ${t.nameJp ? `<div class="jp">${esc(t.nameJp)}</div>` : ''}
         <div class="row">${stars(t.rating)}<span class="muted">${esc(place(t))}</span></div>
-        <div class="row muted">${i.items.map(k => `<span class="item-tag">${ITEMS[k]?.icon || ''} ${ITEMS[k]?.short || k}</span>`).join('')} ${i.total ? `· ${yen(i.total)}` : ''}</div>
+        <div class="row tags"><span class="mini-tags">${itemChips(i.ps)}</span>${i.total ? `<span class="price">${yen(i.total)}</span>` : ''}</div>
       </div>
       <span class="chev">›</span>
     </a>`;
@@ -767,14 +806,14 @@ function renderResults() {
     return;
   }
   el.innerHTML = list.map(t => `
-    <a class="card" href="#/temple/${t.id}">
+    <a class="card${t.toat ? ' is-toat' : ''}" href="#/temple/${t.id}">
       ${t.cover ? `<div class="cover"><img data-photo="${t.cover}" alt="" loading="lazy"></div>` : `<div class="cover cover-empty k-${t.kind}">${kindMark(t.kind)}</div>`}
       <div class="card-main">
         <div class="card-title"><b>${esc(t.name)}</b>${t.toat ? toatBadge(t) : ''}</div>
         <div class="jp">${t.nameJp ? esc(t.nameJp) : '&nbsp;'}</div>
         <div class="muted small">${esc(place(t) || '—')}</div>
         <div class="row">${stars(t.rating)}${t.lastDate ? `<span class="muted small">${fmtShort(t.lastDate)}</span>` : ''}</div>
-        <div class="row tags">${t.items.map(k => `<span class="item-tag">${ITEMS[k]?.icon || ''} ${ITEMS[k]?.short || k}</span>`).join('')}${t.total ? `<span class="price">${yen(t.total)}</span>` : ''}</div>
+        <div class="row tags"><span class="mini-tags">${itemChips(t.ps)}</span>${t.total ? `<span class="price">${yen(t.total)}</span>` : ''}</div>
       </div>
     </a>`).join('');
   hydratePhotos(el);
@@ -884,9 +923,6 @@ async function renderCollection() {
       <div class="pref-tip" hidden></div>
     </div>
 
-    <h2 class="section-title">Temples of all time <small>${toats.length} / ${TOAT_MAX}</small></h2>
-    <div class="toat-slots">${toats.map((t, n) => `<div class="toat-slot on" data-id="${t.id}"><span class="rank">${n + 1}</span><a href="#/temple/${t.id}">${esc(t.name)}</a><span class="grip" aria-label="Déplacer">☰</span></div>`).join('')}${Array.from({ length: TOAT_MAX - toats.length }, (_, n) => `<div class="toat-slot"><span class="rank">${toats.length + n + 1}</span><i class="muted">Libre</i></div>`).join('')}</div>
-
     <div class="panel backup-panel">
       <p class="small ${days === null || days > 14 ? 'warn' : 'muted'}">${days === null ? 'Aucune sauvegarde faite pour l\'instant.' : days === 0 ? 'Dernière sauvegarde : aujourd\'hui.' : `Dernière sauvegarde : il y a ${days} jour${days > 1 ? 's' : ''}.`}</p>
       <div class="btn-col">
@@ -899,7 +935,6 @@ async function renderCollection() {
     <button class="btn danger-ghost wide" data-action="wipe">Effacer toute ma collection</button>
     <div class="spacer"></div>`;
   setupPrefMap($('.pref-map', el));
-  setupSortable($('.toat-slots', el), '.toat-slot.on', async ids => { await saveToatOrder(ids); await load(); });
 }
 
 /* ---------- Glisser-déposer pour réordonner une liste ---------- */
@@ -986,7 +1021,7 @@ function renderBook() {
     <div class="book-stage"></div>`;
   const count = $('.book-count', el);
   bookView = mountAccordion($('.book-stage', el), pages, {
-    photoURL,
+    photoURL: id => thumbURL(id, 900),
     onChange: i => {
       const g = pages[i]?.g;
       count.textContent = g ? `${i} / ${gs.length} · ${bookTemple(g)?.name || ''}` : (i === 0 ? `${gs.length} goshuin${gs.length > 1 ? 's' : ''}` : 'Dos');

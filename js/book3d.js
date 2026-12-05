@@ -7,7 +7,8 @@ const FOLD = 58;          // pliure des pages voisines (degrés) quand le carnet
 const CLOSED = 88;        // pliure quand le carnet est fermé (pages presque de profil)
 
 export function mountAccordion(stage, pages, { photoURL, onTap, onChange }) {
-  stage.innerHTML = `<div class="acc"><div class="acc-strip">${pages.map((p, i) => `
+  const RANGE = 5;   // pages dessinées de part et d'autre de la page regardée
+  stage.innerHTML = `<div class="acc-floor"></div><div class="acc"><div class="acc-strip">${pages.map((p, i) => `
     <div class="acc-panel ${p.cls || ''}" data-i="${i}">
       <div class="acc-face acc-front">${p.photoId ? `<img data-src="${p.photoId}" alt="" draggable="false">` : ''}</div>
       <div class="acc-face acc-back"></div>
@@ -61,7 +62,7 @@ export function mountAccordion(stage, pages, { photoURL, onTap, onChange }) {
       const s = Math.sin(Math.abs(p.phi) * DEG);
       el.querySelector('.acc-shade').style.opacity = (0.5 * s).toFixed(3);
       el.classList.toggle('left', p.phi < 0);
-      el.style.zIndex = String(1000 - Math.round(Math.abs(i - f) * 10));
+      el.style.visibility = Math.abs(i - f) > RANGE ? 'hidden' : 'visible';
     });
     onChange?.(Math.round(f), open);
   }
