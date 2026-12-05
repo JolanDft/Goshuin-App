@@ -49,24 +49,13 @@ function stars(n, action) {
       ? `<button type="button" class="star${i <= n ? ' on' : ''}" data-action="${action}" data-value="${i}" aria-label="${i} étoile${i > 1 ? 's' : ''}">★</button>`
       : `<i class="star${i <= n ? ' on' : ''}">★</i>`).join('') + '</span>';
 }
-const toatList = () => S.temples.filter(t => t.toat)
-  .sort((a, b) => (a.toatRank ?? 99) - (b.toatRank ?? 99) || (a.name || '').localeCompare(b.name || '', 'fr'));
+const toatList = () => S.temples.filter(t => t.toat).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr'));
 // Pastilles compactes : 帳1 印2 筆3
 const itemChips = ps => ['goshuincho', 'imprime', 'ecrit', 'autre'].map(k => {
   const n = ps.filter(p => p.item === k).length;
   return n ? `<span class="chip-mini" title="${ITEMS[k].label}"><i>${ITEMS[k].icon}</i>${n}</span>` : '';
 }).join('');
-const toatBadge = t => {
-  const n = t ? toatList().findIndex(x => x.id === t.id) + 1 : 0;
-  return `<span class="toat" title="Temple of all time">✦ TOAT${n ? ' ' + n : ''}</span>`;
-};
-// Réécrit les rangs 1..n dans l'ordre donné
-async function saveToatOrder(ids) {
-  for (const [n, id] of ids.entries()) {
-    const t = await db.get('temples', id);
-    if (t && t.toatRank !== n + 1) { t.toatRank = n + 1; await db.put('temples', t); }
-  }
-}
+const toatBadge = () => `<span class="toat" title="Temple of all time">✦ TOAT</span>`;
 
 /* ---------- Yens / euros ---------- */
 let eurRate = +localStorage.getItem('eurRate') || 0.00575;   // 1 ¥ en € (taux de secours)
@@ -544,11 +533,11 @@ function createMap(el, opts = {}) {
 }
 
 // Zoom à partir duquel l'épingle complète s'affiche (sinon un simple point)
-const pinZoom = t => t.toat || (t.rating || 0) >= 3 ? 0 : (t.rating || 0) === 2 ? 9 : 11;
+const pinZoom = t => t.toat ? 0 : ({ 4: 6, 3: 7.5, 2: 9 })[t.rating || 0] ?? 11;
 
 function pinEl(t) {
   const d = document.createElement('div');
-  d.className = `pin-wrap k-${t.kind || 'tera'}${t.toat ? ' is-toat' : ''}`;
+  d.className = `pin-wrap${t.toat ? ' is-toat' : ''}`;
   d.innerHTML = `<div class="pin"><span>${kindMark(t.kind)}</span></div><i class="pin-dot"></i>`;
   if (t.photoId) thumbURL(t.photoId, 160).then(u => {
     if (u) $('.pin', d).innerHTML = `<img src="${u}" alt="">`;
@@ -876,6 +865,7 @@ function renderDetail() {
             </div>
             ${p.note ? `<div class="p-note">${esc(p.note)}</div>` : ''}
             <div class="p-date">${p.date ? fmtDate(p.date) : 'Date inconnue'}</div>
+            ${p.bookId && S.purchases.some(b => b.id === p.bookId) ? `<a class="p-book" href="#/book/${p.bookId}"><i>帳</i>${esc(bookTemple(S.purchases.find(b => b.id === p.bookId))?.name || 'Carnet')}</a>` : ''}
             ${p.price !== '' && p.price != null ? `<div class="p-price">${yen(p.price)}</div>` : ''}
             ${(p.photoIds || []).length > 1 ? `<div class="p-more">${p.photoIds.slice(1).map((id, n) => `<button class="thumb" data-action="view" data-ids="${p.photoIds.join(',')}" data-n="${n + 1}"><img data-photo="${id}" alt=""></button>`).join('')}</div>` : ''}
           </div>
@@ -990,14 +980,14 @@ function renderBooks() {
     ${bs.length ? `<div class="shelf">${bs.map(b => {
       const n = bookPages(b.id).length;
       return `<a class="bk" href="#/book/${b.id}">
-        <div class="bk-3d"><div class="bk-cover">${b.photoIds?.[0] ? `<img data-photo="${b.photoIds[0]}" alt="">` : '<span>御朱印帳</span>'}</div><div class="bk-pages"></div></div>
+        <div class="bk-3d"><div class="bk-cover${b.photoIds?.[0] ? ' has-img' : ''}" ${b.photoIds?.[0] ? `data-bg="${b.photoIds[0]}"` : ''}>${b.photoIds?.[0] ? '' : '<span>御朱印帳</span>'}</div><div class="bk-pages"></div></div>
         <b>${esc(bookTemple(b)?.name || 'Carnet')}</b>
         <span class="muted small">${n} goshuin${n > 1 ? 's' : ''}</span>
       </a>`;
     }).join('')}</div>`
     : `<div class="empty"><div class="empty-seal">御朱印帳</div><p>Aucun carnet.</p></div>`}
     <div class="spacer"></div>`;
-  hydratePhotos(el);
+  $$('[data-bg]', el).forEach(d => thumbURL(d.dataset.bg, 500).then(u => { if (u) d.style.backgroundImage = `url("${u}")`; }));
 }
 
 let bookView = null;
@@ -1211,7 +1201,7 @@ function templeForm(existing) {
         <label class="toat-check"><input type="checkbox" name="toat">
           <span>${toatBadge()} <b>Temple of all time</b><br><small class="muted">${toatFull ? `Les ${TOAT_MAX} places sont prises : choisis lequel il remplace.` : `${toatUsed} / ${TOAT_MAX} déjà attribuées`}</small></span></label>
         ${toatFull ? `<label class="field toat-replace" hidden><span>À la place de</span><select name="toatReplace">
-          <option value="">Choisir un temple…</option>${toatOthers.map((x, n) => `<option value="${x.id}">${n + 1}. ${esc(x.name)}</option>`).join('')}</select></label>` : ''}
+          <option value="">Choisir un temple…</option>${toatOthers.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label>` : ''}
       </div>
       <label class="field"><span>Commentaire</span><textarea name="comment" rows="4" placeholder="Souvenirs, accueil, anecdote…"></textarea></label>
       ${isNew ? '' : '<button type="button" class="btn danger-ghost wide" data-delete>Supprimer ce temple</button>'}
@@ -1375,10 +1365,9 @@ function templeForm(existing) {
       if (toatOthers.length >= TOAT_MAX) {
         replaced = toatOthers.find(x => x.id === F('toatReplace')?.value);
         if (!replaced) { toast('Choisis le temple que ce TOAT remplace'); F('toatReplace')?.focus(); return; }
-        t.toatRank = replaced.toatRank ?? toatOthers.indexOf(replaced) + 1;
-      } else t.toatRank = toatOthers.length + 1;
+      }
     }
-    if (!t.toat) delete t.toatRank;
+    delete t.toatRank;
     if (photo.mode === 'new') {
       if (t.photoId) { await db.del('photos', t.photoId); urlCache.delete(t.photoId); }
       t.photoId = db.uid();
@@ -1394,11 +1383,6 @@ function templeForm(existing) {
     if (replaced) {
       const r = await db.get('temples', replaced.id);
       if (r) { r.toat = false; delete r.toatRank; await db.put('temples', r); }
-    }
-    if (t.toat !== wasToat || replaced) {
-      await load();
-      const order = toatList().map(x => x.id);
-      await saveToatOrder(order);
     }
     navigator.storage?.persist?.().catch(() => {});
     await load();
@@ -1427,8 +1411,8 @@ function purchaseForm(templeId, existing, presetDate) {
     <form class="sheet-body" novalidate>
       <div class="field"><span>Qu'avez-vous acheté ?</span>
         <div class="item-grid">${Object.entries(ITEMS).map(([k, v]) => `<button type="button" data-item="${k}"><b>${v.icon}</b>${v.label}</button>`).join('')}</div></div>
-      <label class="field"><span>Précision <small class="muted">(facultatif)</small></span><input name="note" placeholder="Édition limitée, saisonnier…" autocomplete="off"></label>
       <label class="field book-field"><span>Carnet</span><select name="bookId"><option value="">Aucun</option>${booksList().filter(b => b.id !== p.id).map(b => `<option value="${b.id}">${esc(bookName(b))}${b.date ? ' · ' + fmtShort(b.date) : ''}</option>`).join('')}</select></label>
+      <label class="field"><span>Précision <small class="muted">(facultatif)</small></span><input name="note" placeholder="Édition limitée, saisonnier…" autocomplete="off"></label>
       <div class="grid2">
         <label class="field"><span>Date</span><input type="date" name="date"></label>
         <label class="field"><span>Prix</span><div class="yen-input"><i>¥</i><input name="price" type="number" inputmode="numeric" min="0" step="1" placeholder="500"></div></label>

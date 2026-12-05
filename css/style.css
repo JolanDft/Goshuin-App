@@ -491,3 +491,14 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 /* Safari : forcer le découpage de la scène 3D et garder l'en-tête au-dessus */
 .book-top { position: relative; z-index: 10; }
 .book-stage { -webkit-mask-image: -webkit-radial-gradient(white, black); isolation: isolate; }
+
+/* ---------- Ajustements : épingles neutres, couvertures sans bande ---------- */
+.pin-wrap .pin { background: #fff; border-color: #fff; color: var(--sumi); }
+.pin-wrap::after { border-top-color: #fff; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .25)); }
+.pin-wrap.as-dot .pin-dot { background: var(--ink); }
+.pin-wrap.is-toat .pin-dot { background: #c9a227; }
+.bk-cover { background: #6b2a22 center / cover no-repeat; border-radius: 3px 8px 8px 3px; backface-visibility: hidden; -webkit-backface-visibility: hidden; transform: rotateY(-14deg) translateZ(0); }
+.bk-cover.has-img { background-color: transparent; }
+.acc-front { background-size: cover; background-position: center; }
+.p-book { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-size: .85rem; font-weight: 600; color: var(--ink); text-decoration: none; padding: 3px 10px 3px 4px; border-radius: 999px; background: var(--washi); border: 1px solid var(--line); }
+.p-book i { font-style: normal; font-family: var(--serif); width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: var(--shu-soft); color: var(--shu-dark); font-size: .75rem; }

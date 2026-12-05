@@ -10,7 +10,7 @@ export function mountAccordion(stage, pages, { photoURL, onTap, onChange }) {
   const RANGE = 5;   // pages dessinées de part et d'autre de la page regardée
   stage.innerHTML = `<div class="acc-floor"></div><div class="acc"><div class="acc-strip">${pages.map((p, i) => `
     <div class="acc-panel ${p.cls || ''}" data-i="${i}">
-      <div class="acc-face acc-front">${p.photoId ? `<img data-src="${p.photoId}" alt="" draggable="false">` : ''}</div>
+      <div class="acc-face acc-front"${p.photoId ? ` data-src="${p.photoId}"` : ''}></div>
       <div class="acc-face acc-back"></div>
       <div class="acc-shade"></div>
     </div>`).join('')}</div></div>`;
@@ -18,8 +18,8 @@ export function mountAccordion(stage, pages, { photoURL, onTap, onChange }) {
   const panels = [...stage.querySelectorAll('.acc-panel')];
   const n = panels.length;
   panels.forEach(pn => {
-    const img = pn.querySelector('img');
-    if (img) photoURL(img.dataset.src).then(u => { if (u) img.src = u; });
+    const face = pn.querySelector('[data-src]');
+    if (face) photoURL(face.dataset.src).then(u => { if (u) face.style.backgroundImage = `url("${u}")`; });
   });
 
   let W = 0, H = 0;
