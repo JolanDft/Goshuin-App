@@ -2,6 +2,7 @@ import * as db from './db.js';
 import { PREFECTURES, matchPrefecture, ITEMS, KINDS, TOAT_MAX } from './data.js';
 import { JAPAN_VIEWBOX, INSET, PREF_PATHS, PREF_BOUNDS } from './japan-map.js';
 import { editPhoto } from './editor.js';
+import { mountAccordion } from './book3d.js';
 
 /* ---------- État ---------- */
 const S = {
@@ -84,6 +85,7 @@ const money = n => localStorage.getItem('currency') === 'eur'
 /* ---------- Données ---------- */
 async function load() {
   [S.temples, S.purchases] = await Promise.all([db.getAll('temples'), db.getAll('purchases')]);
+  if (await autoAssignBooks()) S.purchases = await db.getAll('purchases');
 }
 
 function info(t) {
@@ -99,6 +101,34 @@ function info(t) {
     photoIds: ps.flatMap(p => p.photoIds || []),
     cover: t.photoId || ps.flatMap(p => p.photoIds || [])[0] || '',
   };
+}
+
+/* ---------- Carnets (goshuinchō) ---------- */
+const BOOKABLE = ['ecrit', 'imprime'];
+const booksList = () => S.purchases.filter(p => p.item === 'goshuincho')
+  .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0));
+const bookTemple = b => S.temples.find(t => t.id === b.templeId);
+const bookName = b => `Carnet ${bookTemple(b)?.name || ''}`.trim();
+const bookPages = id => S.purchases.filter(p => p.bookId === id && BOOKABLE.includes(p.item))
+  .sort((a, b) => (a.bookPage ?? 1e9) - (b.bookPage ?? 1e9) || (a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0));
+// Carnet le plus récent acheté au plus tard à cette date
+const bookForDate = date => { const bs = booksList().filter(b => !date || !b.date || b.date <= date); return bs.at(-1)?.id || ''; };
+
+// Les goshuins jamais rangés (ex. après un import) vont dans le dernier carnet acheté avant eux
+async function autoAssignBooks() {
+  if (!booksList().length) return false;
+  const todo = S.purchases.filter(p => BOOKABLE.includes(p.item) && p.bookId === undefined);
+  if (!todo.length) return false;
+  for (const p of todo) p.bookId = bookForDate(p.date);
+  for (const b of booksList()) {
+    const pages = S.purchases.filter(p => p.bookId === b.id && BOOKABLE.includes(p.item));
+    const fixed = pages.filter(p => p.bookPage != null).length;
+    pages.filter(p => p.bookPage == null)
+      .sort((x, y) => (x.date || '').localeCompare(y.date || '') || (x.createdAt || 0) - (y.createdAt || 0))
+      .forEach((p, n) => { p.bookPage = fixed + n + 1; });
+  }
+  for (const p of todo) await db.put('purchases', p);
+  return true;
 }
 
 /* ---------- Photos ---------- */
@@ -869,18 +899,19 @@ async function renderCollection() {
     <button class="btn danger-ghost wide" data-action="wipe">Effacer toute ma collection</button>
     <div class="spacer"></div>`;
   setupPrefMap($('.pref-map', el));
-  setupToatSort($('.toat-slots', el));
+  setupSortable($('.toat-slots', el), '.toat-slot.on', async ids => { await saveToatOrder(ids); await load(); });
 }
 
-/* ---------- Classement des TOAT (glisser-déposer) ---------- */
-function setupToatSort(box) {
+/* ---------- Glisser-déposer pour réordonner une liste ---------- */
+function setupSortable(box, itemSel, onDone) {
   if (!box) return;
   box.addEventListener('pointerdown', e => {
     const grip = e.target.closest('.grip');
     if (!grip) return;
     e.preventDefault();
-    const item = grip.closest('.toat-slot');
-    const items = () => $$('.toat-slot.on', box);
+    const item = grip.closest(itemSel);
+    if (!item) return;
+    const items = () => $$(itemSel, box);
     let y0 = e.clientY;
     item.classList.add('dragging');
     // On déplace les voisins (jamais l'élément tenu) pour ne pas perdre le doigt
@@ -900,7 +931,7 @@ function setupToatSort(box) {
         y0 += item.getBoundingClientRect().top - h;
       } else return;
       item.style.transform = `translateY(${ev.clientY - y0}px)`;
-      items().forEach((x, n) => { $('.rank', x).textContent = n + 1; });
+      items().forEach((x, n) => { const r = $('.rank', x); if (r) r.textContent = n + 1; });
     };
     const up = async () => {
       window.removeEventListener('pointermove', move);
@@ -908,13 +939,101 @@ function setupToatSort(box) {
       window.removeEventListener('pointercancel', up);
       item.classList.remove('dragging');
       item.style.transform = '';
-      await saveToatOrder(items().map(x => x.dataset.id));
-      await load();
+      await onDone(items().map(x => x.dataset.id));
     };
     window.addEventListener('pointermove', move, { passive: false });
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
   });
+}
+
+/* ---------- Onglet Carnets ---------- */
+function renderBooks() {
+  const el = $('.view-books');
+  const bs = booksList();
+  el.innerHTML = `<h1 class="title">Carnets</h1>
+    ${bs.length ? `<div class="shelf">${bs.map(b => {
+      const n = bookPages(b.id).length;
+      return `<a class="bk" href="#/book/${b.id}">
+        <div class="bk-3d"><div class="bk-cover">${b.photoIds?.[0] ? `<img data-photo="${b.photoIds[0]}" alt="">` : '<span>御朱印帳</span>'}</div><div class="bk-pages"></div></div>
+        <b>${esc(bookTemple(b)?.name || 'Carnet')}</b>
+        <span class="muted small">${n} goshuin${n > 1 ? 's' : ''}</span>
+      </a>`;
+    }).join('')}</div>`
+    : `<div class="empty"><div class="empty-seal">御朱印帳</div><p>Aucun carnet.</p></div>`}
+    <div class="spacer"></div>`;
+  hydratePhotos(el);
+}
+
+let bookView = null;
+function renderBook() {
+  const el = $('.view-book');
+  const b = S.purchases.find(p => p.id === S.detailId && p.item === 'goshuincho');
+  if (bookView) { bookView.destroy(); bookView = null; }
+  if (!b) { el.innerHTML = `<div class="empty"><p>Ce carnet n'existe plus.</p><a class="btn" href="#/books">Carnets</a></div>`; return; }
+  const gs = bookPages(b.id);
+  const pages = [
+    { photoId: b.photoIds?.[0], cls: 'is-cover' },
+    ...gs.map(g => ({ photoId: g.photoIds?.[0], cls: g.photoIds?.length ? '' : 'is-blank', g })),
+    { photoId: b.photoIds?.[1], cls: 'is-cover is-back' },
+  ];
+  el.innerHTML = `
+    <div class="book-top">
+      <button class="icon-btn" data-action="books-back" aria-label="Retour">‹</button>
+      <div class="book-title"><b>${esc(bookName(b))}</b><span class="muted small book-count"></span></div>
+      <button class="btn small" data-action="book-organize">Organiser</button>
+    </div>
+    <div class="book-stage"></div>`;
+  const count = $('.book-count', el);
+  bookView = mountAccordion($('.book-stage', el), pages, {
+    photoURL,
+    onChange: i => {
+      const g = pages[i]?.g;
+      count.textContent = g ? `${i} / ${gs.length} · ${bookTemple(g)?.name || ''}` : (i === 0 ? `${gs.length} goshuin${gs.length > 1 ? 's' : ''}` : 'Dos');
+    },
+    onTap: i => {
+      const withPhoto = pages.filter(p => p.photoId);
+      const k = withPhoto.indexOf(pages[i]);
+      if (k >= 0) viewer(withPhoto.map(p => p.photoId), k);
+    },
+  });
+}
+
+function organizeBook(b) {
+  const gs = bookPages(b.id);
+  const sh = openSheet(`
+    <header class="sheet-head"><button class="icon-btn" data-close aria-label="Fermer">✕</button>
+      <h2>Organiser<small>${esc(bookName(b))}</small></h2><span style="width:36px"></span></header>
+    <div class="sheet-body">
+      <div class="org-list">${gs.map((g, n) => `<div class="org-item" data-id="${g.id}">
+        <span class="rank">${n + 1}</span>
+        <div class="org-img">${g.photoIds?.[0] ? `<img data-photo="${g.photoIds[0]}" alt="">` : ''}</div>
+        <div class="org-txt"><b>${esc(bookTemple(g)?.name || '')}</b><span class="muted small">${g.date ? fmtShort(g.date) : ''}</span></div>
+        <button type="button" class="icon-btn small" data-out="${g.id}" aria-label="Retirer du carnet">✕</button>
+        <span class="grip" aria-label="Déplacer">☰</span>
+      </div>`).join('') || '<p class="muted">Aucun goshuin.</p>'}</div>
+    </div>`, 'full');
+  hydratePhotos(sh);
+  const saveOrder = async ids => {
+    for (const [n, id] of ids.entries()) {
+      const p = await db.get('purchases', id);
+      if (p && p.bookPage !== n + 1) { p.bookPage = n + 1; await db.put('purchases', p); }
+    }
+    await load();
+  };
+  setupSortable($('.org-list', sh), '.org-item', saveOrder);
+  sh.addEventListener('click', async e => {
+    const out = e.target.closest('[data-out]');
+    if (!out) return;
+    const p = await db.get('purchases', out.dataset.out);
+    if (!p) return;
+    p.bookId = ''; delete p.bookPage;
+    await db.put('purchases', p);
+    out.closest('.org-item').remove();
+    await saveOrder($$('.org-item', sh).map(x => x.dataset.id));
+    $$('.org-item', sh).forEach((x, n) => { $('.rank', x).textContent = n + 1; });
+  });
+  sh.parentElement._onClose = () => { if (S.view === 'book') renderBook(); };
 }
 
 /* ---------- Carte des préfectures (Collection) ---------- */
@@ -1274,6 +1393,7 @@ function purchaseForm(templeId, existing, presetDate) {
       <div class="field"><span>Qu'avez-vous acheté ?</span>
         <div class="item-grid">${Object.entries(ITEMS).map(([k, v]) => `<button type="button" data-item="${k}"><b>${v.icon}</b>${v.label}</button>`).join('')}</div></div>
       <label class="field"><span>Précision <small class="muted">(facultatif)</small></span><input name="note" placeholder="Édition limitée, saisonnier…" autocomplete="off"></label>
+      <label class="field book-field"><span>Carnet</span><select name="bookId"><option value="">Aucun</option>${booksList().filter(b => b.id !== p.id).map(b => `<option value="${b.id}">${esc(bookName(b))}${b.date ? ' · ' + fmtShort(b.date) : ''}</option>`).join('')}</select></label>
       <div class="grid2">
         <label class="field"><span>Date</span><input type="date" name="date"></label>
         <label class="field"><span>Prix</span><div class="yen-input"><i>¥</i><input name="price" type="number" inputmode="numeric" min="0" step="1" placeholder="500"></div></label>
@@ -1288,11 +1408,13 @@ function purchaseForm(templeId, existing, presetDate) {
   F('note').value = p.note || '';
   F('date').value = p.date || today();
   F('price').value = p.price ?? '';
+  F('bookId').value = p.bookId ?? (isNew ? bookForDate(p.date) : '');
 
   const notePh = { ecrit: 'Édition limitée, saisonnier…', imprime: 'Édition limitée, saisonnier…', goshuincho: 'Couleur, motif du carnet…', autre: 'Omamori, ema…' };
   const paintItem = () => {
     $$('[data-item]', sh).forEach(b => b.classList.toggle('on', b.dataset.item === p.item));
     F('note').placeholder = notePh[p.item] || '';
+    $('.book-field', sh).hidden = !BOOKABLE.includes(p.item) || !booksList().filter(b => b.id !== p.id).length;
   };
   const paintPhotos = () => {
     const g = $('.photo-grid', sh);
@@ -1362,6 +1484,13 @@ function purchaseForm(templeId, existing, presetDate) {
     p.date = F('date').value || today();
     const pr = F('price').value;
     p.price = pr === '' ? '' : Math.max(0, Math.round(+pr));
+    if (BOOKABLE.includes(p.item)) {
+      const nb = F('bookId').value;
+      if (nb !== (existing?.bookId ?? null)) {
+        p.bookId = nb;
+        p.bookPage = nb ? Math.max(0, ...S.purchases.filter(x => x.bookId === nb && x.id !== p.id).map(x => x.bookPage || 0)) + 1 : undefined;
+      }
+    } else { delete p.bookId; delete p.bookPage; }
     for (const ph of photos) if (!ph.existing) await db.put('photos', { id: ph.id, blob: ph.blob, createdAt: Date.now() });
     for (const id of removed) { await db.del('photos', id); urlCache.delete(id); }
     p.photoIds = photos.map(ph => ph.id);
@@ -1439,10 +1568,11 @@ function updateBackupDot() {
 /* ---------- Navigation ---------- */
 function route() {
   const [view, id] = (location.hash.replace(/^#\/?/, '') || 'map').split('/');
-  S.view = ['map', 'list', 'temple', 'collection'].includes(view) ? view : 'map';
+  S.view = ['map', 'list', 'temple', 'collection', 'books', 'book'].includes(view) ? view : 'map';
+  if (S.view !== 'book' && bookView) { bookView.destroy(); bookView = null; }
   S.detailId = id || null;
   $$('.view').forEach(v => { v.hidden = v.dataset.view !== S.view; });
-  $$('.tab[data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === S.view));
+  $$('.tab[data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === (S.view === 'book' ? 'books' : S.view)));
   document.body.dataset.view = S.view;
   if (S.view !== 'map') hidePeek();
   render();
@@ -1455,6 +1585,8 @@ function render() {
   else if (S.view === 'list') renderList();
   else if (S.view === 'temple') renderDetail();
   else if (S.view === 'collection') renderCollection();
+  else if (S.view === 'books') renderBooks();
+  else if (S.view === 'book') renderBook();
 }
 
 /* ---------- Événements globaux ---------- */
@@ -1532,6 +1664,8 @@ function bind() {
     }
     else if (a === 'filter-pref') { resetFilters(); S.f.pref = b.dataset.pref; location.hash = '#/list'; }
     else if (a === 'export') exportData();
+    else if (a === 'books-back') { if (sessionStorage.getItem('nav')) history.back(); else location.hash = '#/books'; }
+    else if (a === 'book-organize') { const b = S.purchases.find(p => p.id === S.detailId); if (b) organizeBook(b); }
     else if (a === 'toggle-currency') {
       localStorage.setItem('currency', localStorage.getItem('currency') === 'eur' ? 'jpy' : 'eur');
       renderCollection();
