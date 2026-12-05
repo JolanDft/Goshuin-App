@@ -867,7 +867,7 @@ function setupPrefMap(box) {
   const tipText = (name, selected) => {
     const ts = S.temples.filter(t => t.prefecture === name);
     const n = S.purchases.filter(p => ts.some(t => t.id === p.templeId)).length;
-    return `<b>${esc(name)}</b> ${prefJa(name)}${ts.length ? `<br><small>${ts.length} lieu${ts.length > 1 ? 'x' : ''} · ${n} achat${n > 1 ? 's' : ''}</small>` : ''}${selected ? '<br><small class="tip-go">Touche encore pour voir sur la carte ›</small>' : ''}`;
+    return `<b>${esc(name)}</b> ${prefJa(name)}${ts.length ? `<br><small>${ts.length} lieu${ts.length > 1 ? 'x' : ''} · ${n} achat${n > 1 ? 's' : ''}</small>` : ''}`;
   };
   const placeTip = path => {
     const r = path.getBoundingClientRect(), b = box.getBoundingClientRect();
