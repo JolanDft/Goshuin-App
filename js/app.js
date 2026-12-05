@@ -857,8 +857,7 @@ async function renderCollection() {
     <h2 class="section-title">Temples of all time <small>${toats.length} / ${TOAT_MAX}</small></h2>
     <div class="toat-slots">${toats.map((t, n) => `<div class="toat-slot on" data-id="${t.id}"><span class="rank">${n + 1}</span><a href="#/temple/${t.id}">${esc(t.name)}</a><span class="grip" aria-label="Déplacer">☰</span></div>`).join('')}${Array.from({ length: TOAT_MAX - toats.length }, (_, n) => `<div class="toat-slot"><span class="rank">${toats.length + n + 1}</span><i class="muted">Libre</i></div>`).join('')}</div>
 
-    <h2 class="section-title">Sauvegarde</h2>
-    <div class="panel">
+    <div class="panel backup-panel">
       <p class="small ${days === null || days > 14 ? 'warn' : 'muted'}">${days === null ? 'Aucune sauvegarde faite pour l\'instant.' : days === 0 ? 'Dernière sauvegarde : aujourd\'hui.' : `Dernière sauvegarde : il y a ${days} jour${days > 1 ? 's' : ''}.`}</p>
       <div class="btn-col">
         <button class="btn primary" data-action="export">Exporter une sauvegarde</button>

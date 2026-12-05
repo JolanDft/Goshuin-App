@@ -410,3 +410,5 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
 .stats .stat-money b { font-size: 1.4rem; font-family: var(--serif); font-variant-numeric: tabular-nums; }
 .stats .stat-money span { font-size: .75rem; color: var(--ink-2); }
 .pref-score { bottom: 18px !important; }
+
+.backup-panel { margin-top: 22px; }
