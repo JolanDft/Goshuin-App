@@ -1,5 +1,5 @@
 // Service worker : l'app fonctionne hors connexion après la première ouverture.
-const VERSION = 'goshuin-v29';
+const VERSION = 'goshuin-v30';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/data.js', 'js/japan-map.js', 'js/editor.js', 'js/book3d.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -22,7 +22,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k !== VERSION && k !== TILES) await caches.delete(k);
+    for (const k of await caches.keys()) if (k.startsWith('goshuin-') && k !== VERSION && k !== TILES) await caches.delete(k);   // ne touche pas aux caches de la V2
     await self.clients.claim();
   })());
 });
