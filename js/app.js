@@ -751,7 +751,7 @@ function renderPurchaseResults(temples) {
   if (cmp) ps.sort((a, b) => cmp(a, b) || key(b).localeCompare(key(a)));
   const total = ps.reduce((s, p) => s + (Number(p.price) || 0), 0);
   const [one, many] = MODE_LABEL[S.listMode];
-  $('#list-summary').innerHTML = `<span>${ps.length} ${ps.length > 1 ? many : one}</span><span>${total ? yen(total) : ''}</span>`;
+  $('#list-summary').innerHTML = `<span>Quantité : ${ps.length}</span><span>${total ? yen(total) : ''}</span>`;
   const el = $('#results');
   el.className = 'shots';
   if (!ps.length) {
@@ -785,7 +785,7 @@ function renderResults() {
   const total = list.reduce((s, t) => s + t.total, 0);
   const count = list.reduce((s, t) => s + t.ps.length, 0);
   $('#list-summary').innerHTML = S.temples.length
-    ? `<span>${list.length} temple${list.length > 1 ? 's' : ''} · ${count} achat${count > 1 ? 's' : ''}</span><span>${total ? yen(total) : ''}</span>`
+    ? `<span>Quantité : ${list.length}</span><span>${total ? yen(total) : ''}</span>`
     : '';
   const el = $('#results');
   if (!S.temples.length) {
